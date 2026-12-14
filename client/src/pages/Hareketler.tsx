@@ -135,7 +135,13 @@ export default function Hareketler() {
           </SelectContent>
         </Select>
 
-        <Select value={source} onValueChange={setSource}>
+        <Select
+          value={source}
+          onValueChange={v => {
+            setSource(v);
+            setCategory(ALL);
+          }}
+        >
           <SelectTrigger aria-label="Kaynak" className="w-full">
             <SelectValue />
           </SelectTrigger>
