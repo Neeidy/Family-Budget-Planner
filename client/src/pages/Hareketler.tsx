@@ -223,6 +223,12 @@ export default function Hareketler() {
           icon={<Scale size={14} />}
         />
       </div>
+      {totals.transfer !== 0 && (
+        <p className="text-xs text-muted-foreground">
+          Kendi hesaplar arası aktarımlar (kart borcu ödemesi, Revolut, nakit
+          yatırma) gelir/gidere sayılmadı: {fm(totals.transfer)}
+        </p>
+      )}
 
       {/* List */}
       {isError ? (

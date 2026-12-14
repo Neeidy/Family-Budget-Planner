@@ -37,6 +37,7 @@ import {
   insertTransactions,
   listFromItems,
   listTransactions,
+  mapAdvanziaRow,
   mapErsteRow,
   type ErsteRow,
   type TransactionItem,
@@ -113,6 +114,27 @@ describe("transactions import — Erste mapping", () => {
     expect(() =>
       mapErsteRow(FAMILY_ID, erste({ tarih: "03.11.2026" }))
     ).toThrow();
+  });
+
+  it("carries the ledger category; empty means uncategorized", () => {
+    expect(mapErsteRow(FAMILY_ID, erste({ kategori: "Market" })).category).toBe(
+      "Market"
+    );
+    expect(mapErsteRow(FAMILY_ID, erste({ kategori: "" })).category).toBeNull();
+  });
+
+  it("maps Advanzia rows by their unique ref", () => {
+    const m = mapAdvanziaRow(FAMILY_ID, {
+      ...erste({}),
+      ref: "ADVZ-0123456789ab",
+    });
+    expect(m).toMatchObject({
+      source: "advanzia",
+      externalRef: "ADVZ-0123456789ab",
+    });
+    expect(() => mapAdvanziaRow(FAMILY_ID, { ...erste({}), ref: "x" })).toThrow(
+      /ref/
+    );
   });
 });
 
@@ -215,7 +237,19 @@ describe("transactions.list — filters (in-memory path)", () => {
       income: 0.3,
       expense: -0.3,
       net: 0,
+      transfer: 0,
     });
+  });
+
+  it("transfers are kept out of income/expense", () => {
+    expect(
+      summarize([
+        { amount: -100, category: "Kredi kartı ödemesi" },
+        { amount: 100, category: "Kredi kartı ödemesi" },
+        { amount: -40, category: "Market" },
+        { amount: 500, category: null },
+      ])
+    ).toEqual({ income: 500, expense: -40, net: 460, transfer: 0 });
   });
 });
 

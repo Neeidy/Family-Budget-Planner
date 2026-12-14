@@ -140,7 +140,12 @@ export type ErsteRow = {
   aciklama: string | null;
   durum: string | null;
   ref: string | null;
+  /** Final category from the finance ledger (manual edits included); empty = uncategorized. */
+  kategori?: string | null;
 };
+
+/** Advanzia card statement row (parsed from the monthly PDF); ref is unique ("ADVZ-…"). */
+export type AdvanziaRow = ErsteRow & { ref: string };
 
 /**
  * Deterministic per-row key. Erste refs are NOT unique on their own (one ref
@@ -173,11 +178,28 @@ export function mapErsteRow(familyId: string, r: ErsteRow): InsertTransaction {
     currency: "EUR",
     counterparty: (r.karsi_taraf ?? "").slice(0, 255),
     description: r.aciklama ?? "",
+    category: (r.kategori ?? "").slice(0, 64) || null,
     paymentStatus: r.durum || null,
   };
 }
 
-/** Insert rows; duplicates on (familyId, source, externalRef) are left as-is. */
+export function mapAdvanziaRow(
+  familyId: string,
+  r: AdvanziaRow
+): InsertTransaction {
+  if (!/^ADVZ-[0-9a-f]{12}$/.test(r.ref ?? ""))
+    throw new Error(`Geçersiz Advanzia ref: ${r.ref}`);
+  return {
+    ...mapErsteRow(familyId, r),
+    source: "advanzia",
+    externalRef: r.ref,
+  };
+}
+
+/**
+ * Insert rows; on a duplicate (familyId, source, externalRef) only `category`
+ * is refreshed, so a re-sync picks up ledger re-categorisations and nothing else.
+ */
 export async function insertTransactions(
   rows: InsertTransaction[]
 ): Promise<void> {
@@ -189,7 +211,9 @@ export async function insertTransactions(
     await db
       .insert(transactions)
       .values(rows.slice(i, i + CHUNK))
-      .onDuplicateKeyUpdate({ set: { id: sql`${transactions.id}` } });
+      .onDuplicateKeyUpdate({
+        set: { category: sql.raw("values(`category`)") },
+      });
   }
 }
 
