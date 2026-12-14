@@ -1,0 +1,209 @@
+import { createHash } from "node:crypto";
+import { and, count, desc, eq, gte, like, lt, or, sql } from "drizzle-orm";
+import { transactions, type InsertTransaction } from "../drizzle/schema";
+import type { TransactionSource } from "../shared/transactions";
+import { getDb } from "./db";
+
+// Kept separate from ./db so existing tests that mock "./db" with a fixed
+// export list stay untouched.
+
+export type TransactionFilter = {
+  month?: string; // YYYY-MM
+  source?: TransactionSource;
+  search?: string;
+};
+
+export type TransactionItem = {
+  id: number;
+  source: TransactionSource;
+  date: string; // YYYY-MM-DD
+  amount: number; // EUR, expense negative
+  currency: string;
+  counterparty: string;
+  description: string;
+  category: string | null;
+};
+
+export type TransactionListResult = {
+  month: string | null;
+  months: string[];
+  items: TransactionItem[];
+};
+
+const LIST_LIMIT = 2000;
+
+function nextMonthStart(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return m === 12
+    ? `${y + 1}-01-01`
+    : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+}
+
+function matchesSearch(it: TransactionItem, q: string): boolean {
+  const needle = q.toLocaleLowerCase("tr");
+  return (
+    it.counterparty.toLocaleLowerCase("tr").includes(needle) ||
+    it.description.toLocaleLowerCase("tr").includes(needle)
+  );
+}
+
+/**
+ * In-memory version of the list query. Used for demo data (never touches the
+ * DB) and mirrors the SQL path: month falls back to the latest month with data.
+ */
+export function listFromItems(
+  all: readonly TransactionItem[],
+  filter: TransactionFilter
+): TransactionListResult {
+  const months = Array.from(new Set(all.map(it => it.date.slice(0, 7))))
+    .sort()
+    .reverse();
+  const month = filter.month ?? months[0] ?? null;
+  const search = filter.search?.trim();
+  const items = all
+    .filter(it => (month ? it.date.startsWith(month) : true))
+    .filter(it => (filter.source ? it.source === filter.source : true))
+    .filter(it => (search ? matchesSearch(it, search) : true))
+    .sort((a, b) =>
+      a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1
+    );
+  return { month, months, items };
+}
+
+function escapeLike(s: string): string {
+  return s.replace(/[\\%_]/g, ch => `\\${ch}`);
+}
+
+export async function listTransactions(
+  familyId: string,
+  filter: TransactionFilter
+): Promise<TransactionListResult> {
+  const db = await getDb();
+  if (!db) return { month: null, months: [], items: [] };
+
+  const monthRows = await db
+    .selectDistinct({
+      m: sql<string>`DATE_FORMAT(${transactions.date}, '%Y-%m')`,
+    })
+    .from(transactions)
+    .where(eq(transactions.familyId, familyId));
+  const months = monthRows
+    .map(r => r.m)
+    .sort()
+    .reverse();
+  const month = filter.month ?? months[0] ?? null;
+
+  const conds = [eq(transactions.familyId, familyId)];
+  if (month) {
+    conds.push(gte(transactions.date, `${month}-01`));
+    conds.push(lt(transactions.date, nextMonthStart(month)));
+  }
+  if (filter.source) conds.push(eq(transactions.source, filter.source));
+  const search = filter.search?.trim();
+  if (search) {
+    const pattern = `%${escapeLike(search)}%`;
+    conds.push(
+      or(
+        like(transactions.counterparty, pattern),
+        like(transactions.description, pattern)
+      )!
+    );
+  }
+
+  const rows = await db
+    .select()
+    .from(transactions)
+    .where(and(...conds))
+    .orderBy(desc(transactions.date), desc(transactions.id))
+    .limit(LIST_LIMIT);
+
+  const items: TransactionItem[] = rows.map(r => ({
+    id: r.id,
+    source: r.source,
+    date: r.date,
+    amount: Number(r.amount),
+    currency: r.currency,
+    counterparty: r.counterparty,
+    description: r.description,
+    category: r.category,
+  }));
+  return { month, months, items };
+}
+
+// ---- Import (CLI only, no HTTP entry point) ----
+
+export type ErsteRow = {
+  tarih: string;
+  tutar: string;
+  para_birimi: string;
+  karsi_taraf: string | null;
+  aciklama: string | null;
+  durum: string | null;
+  ref: string | null;
+};
+
+/**
+ * Deterministic per-row key. Erste refs are NOT unique on their own (one ref
+ * can cover several bookings with different amount/description), so the ref is
+ * suffixed with a short hash of date|amount|description. Same row in a later
+ * export → same key → re-import is a no-op.
+ */
+export function ersteExternalRef(r: ErsteRow): string {
+  const h = createHash("sha256")
+    .update([r.tarih, r.tutar, r.aciklama ?? ""].join("|"))
+    .digest("hex")
+    .slice(0, 12);
+  const ref = (r.ref ?? "").trim();
+  return ref ? `${ref}:${h}` : `h:${h}`;
+}
+
+export function mapErsteRow(familyId: string, r: ErsteRow): InsertTransaction {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r.tarih))
+    throw new Error(`Geçersiz tarih: ${r.tarih}`);
+  if (!/^-?\d+(\.\d{1,2})?$/.test(r.tutar))
+    throw new Error(`Geçersiz tutar: ${r.tutar}`);
+  if (r.para_birimi !== "EUR")
+    throw new Error(`Yalnız EUR destekleniyor: ${r.para_birimi}`);
+  return {
+    familyId,
+    source: "erste",
+    externalRef: ersteExternalRef(r),
+    date: r.tarih,
+    amount: r.tutar,
+    currency: "EUR",
+    counterparty: (r.karsi_taraf ?? "").slice(0, 255),
+    description: r.aciklama ?? "",
+    paymentStatus: r.durum || null,
+  };
+}
+
+/** Insert rows; duplicates on (familyId, source, externalRef) are left as-is. */
+export async function insertTransactions(
+  rows: InsertTransaction[]
+): Promise<void> {
+  const db = await getDb();
+  if (!db)
+    throw new Error("[Database] DATABASE_URL yok, içe aktarma yapılamaz");
+  const CHUNK = 200;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    await db
+      .insert(transactions)
+      .values(rows.slice(i, i + CHUNK))
+      .onDuplicateKeyUpdate({ set: { id: sql`${transactions.id}` } });
+  }
+}
+
+export async function countTransactions(
+  familyId: string,
+  source: TransactionSource
+): Promise<number> {
+  const db = await getDb();
+  if (!db) throw new Error("[Database] DATABASE_URL yok");
+  const [row] = await db
+    .select({ n: count() })
+    .from(transactions)
+    .where(
+      and(eq(transactions.familyId, familyId), eq(transactions.source, source))
+    );
+  return row?.n ?? 0;
+}

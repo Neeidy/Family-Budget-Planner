@@ -25,6 +25,7 @@ import {
   ClipboardList,
   Target,
   BarChart3,
+  Receipt,
   Settings,
   PanelLeft,
   Cloud,
@@ -62,6 +63,7 @@ const menuItems = [
   { icon: ClipboardList, labelKey: "nav.debt_payment", path: "/borc-odemeler" },
   { icon: Target, labelKey: "nav.savings_goal", path: "/hedef" },
   { icon: BarChart3, labelKey: "nav.reports", path: "/raporlar" },
+  { icon: Receipt, labelKey: "nav.transactions", path: "/hareketler" },
   { icon: Settings, labelKey: "nav.settings", path: "/ayarlar" },
 ];
 

@@ -8,6 +8,9 @@ import {
   getFamilyBudgetSnapshot,
 } from "./db";
 import { DEMO_FAMILY_BUDGET } from "./demo/demoBudget";
+import { DEMO_TRANSACTIONS } from "./demo/demoTransactions";
+import { listFromItems, listTransactions } from "./transactions";
+import { TRANSACTION_SOURCES } from "../shared/transactions";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -155,6 +158,29 @@ export const appRouter = router({
           return result;
         }),
     }),
+  }),
+  // Hareketler — read-only. Import happens via scripts/import-transactions.ts
+  // (CLI), there is deliberately no mutation / HTTP import endpoint.
+  // Demo subdomain gets DEMO_TRANSACTIONS and never reaches the DB.
+  transactions: router({
+    list: guestSafeProcedure
+      .input(
+        z
+          .object({
+            month: z
+              .string()
+              .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Ay YYYY-AA olmalı")
+              .optional(),
+            source: z.enum(TRANSACTION_SOURCES).optional(),
+            search: z.string().max(100).optional(),
+          })
+          .optional()
+      )
+      .query(async ({ input, ctx }) => {
+        const filter = input ?? {};
+        if (ctx.demoMode) return listFromItems(DEMO_TRANSACTIONS, filter);
+        return await listTransactions(FAMILY_ID, filter);
+      }),
   }),
 });
 

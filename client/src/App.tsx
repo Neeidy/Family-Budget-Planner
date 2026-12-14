@@ -17,6 +17,7 @@ import GelirGider from "./pages/GelirGider";
 import BorcOdemeler from "./pages/BorcOdemeler";
 import Hedef from "./pages/Hedef";
 import Raporlar from "./pages/Raporlar";
+import Hareketler from "./pages/Hareketler";
 import Settings from "./pages/Settings";
 import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
@@ -30,6 +31,7 @@ function Router() {
       <Route path="/borc-odemeler" component={BorcOdemeler} />
       <Route path="/hedef" component={Hedef} />
       <Route path="/raporlar" component={Raporlar} />
+      <Route path="/hareketler" component={Hareketler} />
       <Route path="/ayarlar" component={Settings} />
       <Route path="/login" component={Login} />
       <Route path="/dev/design" component={DesignShowcase} />
