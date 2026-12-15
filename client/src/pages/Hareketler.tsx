@@ -34,6 +34,7 @@ const SOURCE_LABEL: Record<TransactionSource, string> = {
   erste: "Erste Bank",
   mail: "E-posta siparişi",
   advanzia: "Advanzia kart",
+  garanti: "Garanti kart (TL→EUR)",
 };
 
 export default function Hareketler() {

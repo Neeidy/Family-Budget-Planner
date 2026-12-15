@@ -1,0 +1,1 @@
+ALTER TABLE `transactions` MODIFY COLUMN `source` enum('erste','mail','advanzia','garanti') NOT NULL;

@@ -1,7 +1,12 @@
 // Client-safe transaction helpers (no node / drizzle imports). Lives in
 // shared/ so server routers and the client use one definition without pulling
 // the schema module.
-export const TRANSACTION_SOURCES = ["erste", "mail", "advanzia"] as const;
+export const TRANSACTION_SOURCES = [
+  "erste",
+  "mail",
+  "advanzia",
+  "garanti",
+] as const;
 export type TransactionSource = (typeof TRANSACTION_SOURCES)[number];
 
 export type TransactionTotals = {

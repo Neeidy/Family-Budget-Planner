@@ -2,7 +2,7 @@
  * Hareketler içe aktarma (yalnız CLI; HTTP uç noktası yok).
  *
  *   DATABASE_URL=mysql://...@localhost:3306/viyana_budget_dev \
- *     pnpm tsx scripts/import-transactions.ts <dosya.json> --source erste|advanzia [--dry-run]
+ *     pnpm tsx scripts/import-transactions.ts <dosya.json> --source erste|advanzia|garanti [--dry-run]
  *
  * - dotenv bilerek YÜKLENMEZ: DATABASE_URL açıkça verilmeli, yoksa .env'deki
  *   prod DB'ye düşülürdü.
@@ -23,6 +23,7 @@ import {
   insertTransactions,
   mapAdvanziaRow,
   mapErsteRow,
+  mapGarantiRow,
   type AdvanziaRow,
   type ErsteRow,
 } from "../server/transactions";
@@ -71,6 +72,8 @@ async function main() {
   let rows;
   if (source === "erste") {
     rows = (raw as ErsteRow[]).map(r => mapErsteRow(FAMILY_ID, r));
+  } else if (source === "garanti") {
+    rows = (raw as AdvanziaRow[]).map(r => mapGarantiRow(FAMILY_ID, r));
   } else if (source === "advanzia") {
     rows = (raw as AdvanziaRow[]).map(r => mapAdvanziaRow(FAMILY_ID, r));
   } else {

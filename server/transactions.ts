@@ -183,6 +183,16 @@ export function mapErsteRow(familyId: string, r: ErsteRow): InsertTransaction {
   };
 }
 
+/** Garanti BBVA card row: TRY statement converted to EUR (ECB rate) on the Mac side; ref "GRT-…". */
+export function mapGarantiRow(
+  familyId: string,
+  r: AdvanziaRow
+): InsertTransaction {
+  if (!/^GRT-[0-9a-f]{12}$/.test(r.ref ?? ""))
+    throw new Error(`Geçersiz Garanti ref: ${r.ref}`);
+  return { ...mapErsteRow(familyId, r), source: "garanti", externalRef: r.ref };
+}
+
 export function mapAdvanziaRow(
   familyId: string,
   r: AdvanziaRow
