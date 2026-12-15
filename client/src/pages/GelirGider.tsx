@@ -29,6 +29,10 @@ import {
   getLocalizedCategoryName,
 } from "@/components/design/CategoryPill";
 import type { Income, Expense, BudgetLimit } from "@/hooks/useBudgetData";
+import { useActuals } from "@/hooks/useActuals";
+import { useIsMobile } from "@/hooks/useMobile";
+import { allocatePlanActuals, type PlanActual } from "@shared/actuals";
+import { budgetKeyForPlan } from "@shared/categoryMap";
 
 const TABS = ["Gelirler", "Giderler", "Bütçe Limitleri"] as const;
 type Tab = (typeof TABS)[number];
@@ -374,6 +378,7 @@ function ExpensesTab({
   const { budgetData, updateExpense } = useBudget();
   const { person1Name, person2Name } = usePerson();
   const [statusFilter, setStatusFilter] = useState<ExpenseStatus>("tumu");
+  const actuals = useActuals();
 
   const afterGlobal = useMemo(
     () => applyPersonFilter(budgetData.expenses, globalFilter),
@@ -418,124 +423,137 @@ function ExpensesTab({
           description={t("empty.add_first")}
         />
       ) : (
-        groupExpensesByMonth(filtered).map(group => (
-          <div
-            key={group.key}
-            style={{ display: "flex", flexDirection: "column", gap: 8 }}
-          >
+        groupExpensesByMonth(filtered).map(group => {
+          // Real spend of the group's month, shared out over its plan items.
+          const groupMonth =
+            group.key === "0000-00" ? actuals.focusMonth : group.key;
+          const planActuals = allocatePlanActuals(
+            group.items,
+            actuals.spendFor(groupMonth)
+          );
+          return (
             <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "baseline",
-                padding: "8px 4px",
-                borderBottom: "1px solid var(--border-faint)",
-              }}
+              key={group.key}
+              style={{ display: "flex", flexDirection: "column", gap: 8 }}
             >
-              <h3
+              <div
                 style={{
-                  margin: 0,
-                  fontSize: 14,
-                  fontWeight: 700,
-                  letterSpacing: "-0.01em",
-                  color: "var(--text-primary)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  padding: "8px 4px",
+                  borderBottom: "1px solid var(--border-faint)",
                 }}
               >
-                {group.key === "0000-00"
-                  ? t("gelir_gider.dateless_group")
-                  : fMonthYear(group.yy, group.mm - 1)}
-              </h3>
-              <span
-                className="tnum"
-                style={{
-                  fontSize: 11,
-                  color: "var(--text-tertiary)",
-                  fontWeight: 600,
-                }}
-              >
-                {t("gelir_gider.month_items_total", {
-                  count: group.items.length,
-                  total: fm(group.total),
-                })}
-              </span>
-            </div>
-            <DataTable
-              columns={[
-                { header: t("gelir_gider.table.person"), width: "auto" },
-                { header: t("gelir_gider.table.category"), width: "auto" },
-                { header: t("gelir_gider.table.expense_name"), width: "auto" },
-                {
-                  header: t("gelir_gider.table.type"),
-                  width: 100,
-                  hideOnMobile: true,
-                },
-                {
-                  header: t("gelir_gider.table.amount"),
-                  width: 120,
-                  align: "right",
-                },
-                {
-                  header: t("gelir_gider.table.status"),
-                  width: 110,
-                  hideOnMobile: true,
-                },
-                {
-                  header: t("gelir_gider.table.action"),
-                  width: 130,
-                  align: "center",
-                },
-              ]}
-              rows={group.items.map(expense => ({
-                key: expense.id,
-                cells: [
-                  <OwnerBadge
-                    owner={expense.owner}
-                    person1Name={person1Name}
-                    person2Name={person2Name}
-                  />,
-                  <CategoryPill cat={expense.category} size="sm" />,
-                  <div>
-                    <div style={{ fontWeight: 500 }}>
-                      {expense.subcategory || expense.category}
-                    </div>
-                    {expense.notes && (
-                      <div
-                        style={{
-                          fontSize: 11,
-                          color: "var(--text-tertiary)",
-                          marginTop: 2,
-                        }}
-                      >
-                        {expense.notes}
+                <h3
+                  style={{
+                    margin: 0,
+                    fontSize: 14,
+                    fontWeight: 700,
+                    letterSpacing: "-0.01em",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  {group.key === "0000-00"
+                    ? t("gelir_gider.dateless_group")
+                    : fMonthYear(group.yy, group.mm - 1)}
+                </h3>
+                <span
+                  className="tnum"
+                  style={{
+                    fontSize: 11,
+                    color: "var(--text-tertiary)",
+                    fontWeight: 600,
+                  }}
+                >
+                  {t("gelir_gider.month_items_total", {
+                    count: group.items.length,
+                    total: fm(group.total),
+                  })}
+                </span>
+              </div>
+              <DataTable
+                columns={[
+                  { header: t("gelir_gider.table.person"), width: "auto" },
+                  { header: t("gelir_gider.table.category"), width: "auto" },
+                  {
+                    header: t("gelir_gider.table.expense_name"),
+                    width: "auto",
+                  },
+                  {
+                    header: t("gelir_gider.table.type"),
+                    width: 100,
+                    hideOnMobile: true,
+                  },
+                  {
+                    header: t("gelir_gider.table.amount"),
+                    width: 120,
+                    align: "right",
+                  },
+                  {
+                    header: t("gelir_gider.table.status"),
+                    width: 110,
+                    hideOnMobile: true,
+                  },
+                  {
+                    header: t("gelir_gider.table.action"),
+                    width: 130,
+                    align: "center",
+                  },
+                ]}
+                rows={group.items.map(expense => ({
+                  key: expense.id,
+                  cells: [
+                    <OwnerBadge
+                      owner={expense.owner}
+                      person1Name={person1Name}
+                      person2Name={person2Name}
+                    />,
+                    <CategoryPill cat={expense.category} size="sm" />,
+                    <div>
+                      <div style={{ fontWeight: 500 }}>
+                        {expense.subcategory || expense.category}
                       </div>
-                    )}
-                  </div>,
-                  <TypeBadge type={expense.type} />,
-                  <InlineMoney
-                    value={expense.amount}
-                    disabled={isDemoMode()}
-                    onSave={v => updateExpense(expense.id, { amount: v })}
-                    className="hero-num"
-                    style={{ fontWeight: 700, color: "var(--status-danger)" }}
-                  />,
-                  <StatusBadge
-                    status={statusToBadge(expense.status)}
-                    disabled={isDemoMode()}
-                    onChange={s => updateExpense(expense.id, { status: s })}
-                  />,
-                  <ExpenseRowActions
-                    expense={expense}
-                    onMakeOnce={() =>
-                      updateExpense(expense.id, { type: "Degisken" })
-                    }
-                    onEdit={() => onEdit(expense)}
-                    onDelete={() => onDelete(expense)}
-                  />,
-                ],
-              }))}
-            />
-          </div>
-        ))
+                      {expense.notes && (
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: "var(--text-tertiary)",
+                            marginTop: 2,
+                          }}
+                        >
+                          {expense.notes}
+                        </div>
+                      )}
+                      <ActualLine pa={planActuals.get(expense.id)} />
+                    </div>,
+                    <TypeBadge type={expense.type} />,
+                    <InlineMoney
+                      value={expense.amount}
+                      disabled={isDemoMode()}
+                      onSave={v => updateExpense(expense.id, { amount: v })}
+                      className="hero-num"
+                      style={{ fontWeight: 700, color: "var(--status-danger)" }}
+                    />,
+                    <StatusBadge
+                      status={statusToBadge(expense.status)}
+                      disabled={isDemoMode()}
+                      onChange={s => updateExpense(expense.id, { status: s })}
+                    />,
+                    <ExpenseRowActions
+                      expense={expense}
+                      onMakeOnce={() =>
+                        updateExpense(expense.id, { type: "Degisken" })
+                      }
+                      onEdit={() => onEdit(expense)}
+                      onDelete={() => onDelete(expense)}
+                    />,
+                  ],
+                }))}
+              />
+            </div>
+          );
+        })
       )}
       {filtered.length > 0 && (
         <div
@@ -560,6 +578,34 @@ function ExpensesTab({
           </span>
         </div>
       )}
+    </div>
+  );
+}
+
+// Real (transaction-derived) spend + status under a plan expense row.
+const ACTUAL_STATUS: Record<
+  PlanActual["status"],
+  { label: string; color: string }
+> = {
+  Odendi: { label: "ödendi", color: "var(--status-success)" },
+  Bekliyor: { label: "bekliyor", color: "var(--status-warning)" },
+  Asildi: { label: "aşıldı", color: "var(--status-danger)" },
+};
+
+function ActualLine({ pa }: { pa?: PlanActual }) {
+  const { t } = useTranslation();
+  const { fm } = useFormatters();
+  if (!pa) return null;
+  const st = ACTUAL_STATUS[pa.status];
+  return (
+    <div
+      className="tnum"
+      style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 3 }}
+      title="Banka hareketlerinden, kategori bazında"
+    >
+      Gerçek ({getLocalizedCategoryName(pa.budgetKey, t)}): {fm(pa.actual)} /{" "}
+      {fm(pa.planTotal)} ·{" "}
+      <span style={{ color: st.color, fontWeight: 600 }}>{st.label}</span>
     </div>
   );
 }
@@ -623,7 +669,9 @@ function BudgetLimitsTab({
   onDelete: (limit: BudgetLimit) => void;
 }) {
   const { t } = useTranslation();
+  const { fMonthYear } = useFormatters();
   const { budgetData } = useBudget();
+  const actuals = useActuals();
 
   // Filter budget limits by owner, but keep all if no owner field is set
   const filtered = useMemo(() => {
@@ -633,13 +681,12 @@ function BudgetLimitsTab({
     );
   }, [budgetData.budgetLimits, globalFilter]);
 
-  const spentByCategory = useMemo(() => {
-    const map = new Map<string, number>();
-    budgetData.expenses.forEach(e => {
-      map.set(e.category, (map.get(e.category) ?? 0) + e.amount);
-    });
-    return map;
-  }, [budgetData.expenses]);
+  // Real spend (bank transactions, mapped to budget keys) of the focus month.
+  const spentByKey = useMemo(
+    () => actuals.spendFor(actuals.focusMonth),
+    [actuals]
+  );
+  const [fy, fmo] = actuals.focusMonth.split("-").map(Number);
 
   if (filtered.length === 0) {
     return (
@@ -654,7 +701,9 @@ function BudgetLimitsTab({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <p style={{ fontSize: 13, color: "var(--text-tertiary)", margin: 0 }}>
-        Kategori başına aylık harcama limiti belirleyin
+        Kategori başına aylık harcama limiti belirleyin · gerçek harcama:{" "}
+        {fMonthYear(fy, fmo - 1)} banka hareketleri
+        {!actuals.isCurrentMonth && " (son veri)"}
       </p>
 
       <div
@@ -669,7 +718,7 @@ function BudgetLimitsTab({
           <BudgetGaugeCard
             key={bl.id}
             limit={bl}
-            spent={spentByCategory.get(bl.category) ?? 0}
+            spent={spentByKey.get(budgetKeyForPlan(bl.category)) ?? 0}
             onEdit={() => onEdit(bl)}
             onDelete={() => onDelete(bl)}
           />
@@ -995,6 +1044,10 @@ interface Row {
 }
 
 function DataTable({ columns, rows }: { columns: Column[]; rows: Row[] }) {
+  const isMobile = useIsMobile();
+  const shown = columns
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => !(isMobile && c.hideOnMobile));
   return (
     <div className="card" style={{ padding: 0, overflow: "hidden" }}>
       <div style={{ overflowX: "auto" }}>
@@ -1008,11 +1061,11 @@ function DataTable({ columns, rows }: { columns: Column[]; rows: Row[] }) {
                 background: "var(--bg-elevated)",
               }}
             >
-              {columns.map((c, i) => (
+              {shown.map(({ c, i }) => (
                 <th
                   key={i}
                   style={{
-                    padding: "12px 16px",
+                    padding: isMobile ? "10px 8px" : "12px 16px",
                     textAlign: c.align ?? "left",
                     fontSize: 11,
                     fontWeight: 600,
@@ -1034,16 +1087,16 @@ function DataTable({ columns, rows }: { columns: Column[]; rows: Row[] }) {
                 key={row.key}
                 style={{ borderBottom: "1px solid var(--border-faint)" }}
               >
-                {row.cells.map((cell, i) => (
+                {shown.map(({ c, i }) => (
                   <td
                     key={i}
                     style={{
-                      padding: "14px 16px",
-                      textAlign: columns[i]?.align ?? "left",
+                      padding: isMobile ? "10px 8px" : "14px 16px",
+                      textAlign: c.align ?? "left",
                       verticalAlign: "middle",
                     }}
                   >
-                    {cell}
+                    {row.cells[i]}
                   </td>
                 ))}
               </tr>

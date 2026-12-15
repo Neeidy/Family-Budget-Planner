@@ -53,7 +53,10 @@ export function installmentPaidCount(i: InstallmentLike, today: Date): number {
 }
 
 /** True once the last installment's month is in the past. */
-export function isInstallmentFinished(i: InstallmentLike, today: Date): boolean {
+export function isInstallmentFinished(
+  i: InstallmentLike,
+  today: Date
+): boolean {
   const last = i.startYear * 12 + (i.startMonth - 1) + i.installmentCount - 1;
   const now = today.getFullYear() * 12 + today.getMonth();
   return now > last;
@@ -99,7 +102,8 @@ export function allocatePlanActuals(
       budgetKey: k,
       actual,
       planTotal,
-      status: actual > planTotal + 0.005 ? "Asildi" : covered ? "Odendi" : "Bekliyor",
+      status:
+        actual > planTotal + 0.005 ? "Asildi" : covered ? "Odendi" : "Bekliyor",
     });
   }
   return out;

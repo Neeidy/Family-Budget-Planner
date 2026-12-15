@@ -25,6 +25,9 @@ import { TrendingUp, TrendingDown, ArrowRight } from "lucide-react";
 import { useFormatters } from "@/lib/useFormatters";
 import { monthIndexFromTRString } from "@/lib/format";
 import { applyPersonFilter } from "@/lib/personFilter";
+import { useActuals } from "@/hooks/useActuals";
+import { budgetAdherence, isInstallmentFinished } from "@shared/actuals";
+import { budgetKeyForPlan } from "@shared/categoryMap";
 
 // ── Upcoming-bill helpers ─────────────────────────────────────
 const ownerToWho = (o: "Benim" | "Esim" | "Ev"): AvatarWho =>
@@ -174,27 +177,63 @@ export function Dashboard() {
   const activeName = currentPerson === "Benim" ? person1Name : person2Name;
   const activeWho: AvatarWho = currentPerson === "Benim" ? "yigit" : "arzu";
 
+  // Gerçekleşen — real transactions of the focus month (household-wide:
+  // transactions carry no owner, so the person filter only affects plan
+  // figures). Plan numbers stay separate and are labelled "Plan".
+  const actuals = useActuals();
+  const actualIncome = actuals.focus.income;
+  const actualExpense = Math.abs(actuals.focus.expense);
+  const actualNet = actuals.focus.net;
+  const actualSavingsRate = actualIncome > 0 ? actualNet / actualIncome : 0;
+  const actualExpenseRatio = actualIncome > 0 ? actualExpense / actualIncome : 0;
+  const actualByKey = useMemo(
+    () => actuals.spendFor(actuals.focusMonth),
+    [actuals]
+  );
+  const focusMonthLabel = useMemo(() => {
+    const [y, m] = actuals.focusMonth.split("-").map(Number);
+    return fMonthYear(y, m - 1);
+  }, [actuals.focusMonth, fMonthYear]);
+  const hasPlanTotals =
+    filteredTotals.totalIncome > 0 || filteredTotals.totalExpense > 0;
+
   const debtToIncomeRatio =
-    filteredTotals.totalIncome > 0
+    actualIncome > 0
       ? (budgetData.debts || []).reduce(
           (s, d) => s + (d.monthlyPayment || 0),
           0
-        ) / filteredTotals.totalIncome
+        ) / actualIncome
       : 0;
+  const adherence = useMemo(
+    () =>
+      budgetAdherence({
+        limits: budgetData.budgetLimits ?? [],
+        actualByKey,
+        planExpenseTotal: fullTotals.totalActualExpense,
+        actualExpenseTotal: actualExpense,
+      }),
+    [
+      budgetData.budgetLimits,
+      actualByKey,
+      fullTotals.totalActualExpense,
+      actualExpense,
+    ]
+  );
   const healthScore = useMemo(
     () =>
       calcHealthScore({
-        savingsRate: filteredTotals.savingsRate,
-        expenseRatio: filteredTotals.expenseRatio,
+        savingsRate: actualSavingsRate,
+        expenseRatio: actualExpenseRatio,
         hasOverduePayments: filteredExpenses.some(e => e.status === "Gecikti"),
         debtToIncomeRatio,
-        budgetAdherence: 1,
+        budgetAdherence: adherence,
       }),
     [
-      filteredTotals.savingsRate,
-      filteredTotals.expenseRatio,
+      actualSavingsRate,
+      actualExpenseRatio,
       filteredExpenses,
       debtToIncomeRatio,
+      adherence,
     ]
   );
 
@@ -212,30 +251,24 @@ export function Dashboard() {
     [budgetData.expenses]
   );
 
-  // MonthPulse — top category by spend (filtered)
+  // MonthPulse — top category by real spend in the focus month
   const topCategory = useMemo(() => {
-    const map = new Map<string, number>();
-    filteredExpenses.forEach(e =>
-      map.set(e.category, (map.get(e.category) ?? 0) + e.amount)
-    );
-    const sorted = Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+    const sorted = Array.from(actualByKey.entries()).sort((a, b) => b[1] - a[1]);
     if (sorted.length === 0) return null;
     const [cat, amount] = sorted[0];
     const meta = getCategoryMeta(cat);
     return { name: getLocalizedCategoryName(cat, t), emoji: meta.emoji, amount };
-  }, [filteredExpenses, i18n.language]);
+  }, [actualByKey, i18n.language]);
 
-  // Bütçe vs Gerçekleşen — derived from real budgetLimits.
-  // Empty when the user hasn't configured any limits yet.
+  // Bütçe vs Gerçekleşen — plan = budget limit, real = mapped transaction
+  // spend of the focus month. Empty when no limits are configured.
   const bvaSamples = useMemo(() => {
     return (budgetData.budgetLimits ?? []).slice(0, 5).map(bl => ({
       cat: bl.category,
       plan: bl.limit,
-      real: filteredExpenses
-        .filter(e => e.category === bl.category)
-        .reduce((s, e) => s + e.amount, 0),
+      real: actualByKey.get(budgetKeyForPlan(bl.category)) ?? 0,
     }));
-  }, [budgetData.budgetLimits, filteredExpenses]);
+  }, [budgetData.budgetLimits, actualByKey]);
 
   const isEmpty =
     budgetData.incomes.length === 0 && budgetData.expenses.length === 0;
@@ -274,6 +307,7 @@ export function Dashboard() {
       filter
     );
     for (const inst of filteredInstallments) {
+      if (isInstallmentFinished(inst, today)) continue;
       const dayStr = inst.paymentDay ? String(inst.paymentDay) : "1";
       const days = daysUntilDayOfMonth(dayStr, today);
       if (days === null) continue;
@@ -483,8 +517,8 @@ export function Dashboard() {
       {/* MONTH PULSE — net movement / savings rate / top category */}
       <MonthPulse
         mobile={mobile}
-        netMovement={filteredTotals.totalIncome - filteredTotals.totalExpense}
-        savingsRate={filteredTotals.savingsRate}
+        netMovement={actualNet}
+        savingsRate={actualSavingsRate}
         topCategory={topCategory}
       />
 
@@ -563,6 +597,13 @@ export function Dashboard() {
         >
           <div className="section-label">{t("dashboard.this_month_net")}</div>
           <div
+            style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 4 }}
+          >
+            Gerçekleşen · banka hareketleri · {focusMonthLabel}
+            {!actuals.isCurrentMonth && " (son veri)"}
+            {filter !== "Tümü" && " · tüm hane"}
+          </div>
+          <div
             className="tnum"
             style={{
               fontSize: mobile ? 44 : 52,
@@ -571,14 +612,12 @@ export function Dashboard() {
               letterSpacing: "-0.035em",
               lineHeight: 1.05,
               color:
-                filteredTotals.remaining >= 0
-                  ? "var(--accent-green)"
-                  : "var(--status-danger)",
+                actualNet >= 0 ? "var(--accent-green)" : "var(--status-danger)",
             }}
           >
-            {fmParts(filteredTotals.remaining).main}
+            {fmParts(actualNet).main}
             <span style={{ color: "var(--text-tertiary)", fontSize: "0.5em" }}>
-              {fmParts(filteredTotals.remaining).fraction}
+              {fmParts(actualNet).fraction}
             </span>
           </div>
           <div
@@ -616,7 +655,7 @@ export function Dashboard() {
                   whiteSpace: "nowrap",
                 }}
               >
-                {fm(filteredTotals.totalIncome)} ↑
+                {fm(actualIncome)} ↑
               </div>
             </div>
             <div
@@ -646,13 +685,28 @@ export function Dashboard() {
                   whiteSpace: "nowrap",
                 }}
               >
-                {fm(filteredTotals.totalExpense)} ↓
+                {fm(actualExpense)} ↓
               </div>
             </div>
+            {hasPlanTotals && (
+              <div
+                className="tnum"
+                style={{
+                  fontSize: 12,
+                  color: "var(--text-tertiary)",
+                  borderTop: "1px solid var(--border-faint)",
+                  paddingTop: 8,
+                }}
+              >
+                Plan: gelir {fm(filteredTotals.totalIncome)} · gider{" "}
+                {fm(filteredTotals.totalExpense)} · net{" "}
+                {fm(filteredTotals.remaining)}
+              </div>
+            )}
           </div>
           {/* Floating HealthBubble inside card */}
           <div
-            title={`Tasarruf oranı %${Math.round(filteredTotals.savingsRate * 100)} · Gider oranı %${Math.round(filteredTotals.expenseRatio * 100)} → ${
+            title={`Gerçek tasarruf oranı %${Math.round(actualSavingsRate * 100)} · Gider oranı %${Math.round(actualExpenseRatio * 100)} · Bütçeye uyum %${Math.round(adherence * 100)} → ${
               healthScore >= 90
                 ? "A"
                 : healthScore >= 75
@@ -744,27 +798,27 @@ export function Dashboard() {
       >
         <SummaryCard
           label={t("dashboard.summary.total_income")}
-          amount={fm(filteredTotals.totalIncome)}
+          amount={fm(actualIncome)}
           color="green"
           icon={<TrendingUp style={{ width: 14, height: 14 }} />}
         />
         <SummaryCard
           label={t("dashboard.summary.total_expense")}
-          amount={fm(filteredTotals.totalExpense)}
+          amount={fm(actualExpense)}
           color="red"
           icon={<TrendingDown style={{ width: 14, height: 14 }} />}
         />
         <SummaryCard
           label={t("dashboard.summary.remaining")}
-          amount={fm(filteredTotals.remaining)}
-          color={filteredTotals.remaining >= 0 ? "green" : "red"}
+          amount={fm(actualNet)}
+          color={actualNet >= 0 ? "green" : "red"}
           delta={{
-            value: filteredTotals.remaining >= 0 ? "↗" : "↘",
-            positive: filteredTotals.remaining >= 0,
+            value: actualNet >= 0 ? "↗" : "↘",
+            positive: actualNet >= 0,
           }}
         />
         <SummaryCard
-          label={t("dashboard.summary.savings")}
+          label={`${t("dashboard.summary.savings")} · Plan`}
           amount={fm(filteredTotals.savingsAmount)}
           color="blue"
           delta={{ value: "↗", positive: true }}
@@ -793,7 +847,7 @@ export function Dashboard() {
               }}
             >
               {t("dashboard.budget_vs_actual.subtitle", {
-                month: budgetData.month,
+                month: focusMonthLabel,
               })}
             </div>
           </div>

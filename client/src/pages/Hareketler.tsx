@@ -332,19 +332,34 @@ export default function Hareketler() {
                   <TableCell className="whitespace-nowrap">
                     {dateLabel(t.date)}
                   </TableCell>
-                  <TableCell className="font-medium">
+                  {/* Text columns wrap (long bank refs included) so the
+                      amount column stays inside the card at 1280px. */}
+                  <TableCell
+                    className="font-medium whitespace-normal"
+                    style={{ maxWidth: 220, overflowWrap: "anywhere" }}
+                  >
                     {t.counterparty || "—"}
                   </TableCell>
                   <TableCell
                     className="whitespace-normal"
-                    style={{ color: "var(--text-secondary)", maxWidth: 420 }}
+                    style={{
+                      color: "var(--text-secondary)",
+                      maxWidth: 360,
+                      overflowWrap: "anywhere",
+                    }}
                   >
                     {t.description}
                   </TableCell>
-                  <TableCell style={{ color: "var(--text-tertiary)" }}>
+                  <TableCell
+                    className="whitespace-normal"
+                    style={{ color: "var(--text-tertiary)", maxWidth: 160 }}
+                  >
                     {t.category ?? "—"}
                   </TableCell>
-                  <TableCell style={{ color: "var(--text-tertiary)" }}>
+                  <TableCell
+                    className="whitespace-normal"
+                    style={{ color: "var(--text-tertiary)", maxWidth: 140 }}
+                  >
                     {SOURCE_LABEL[t.source]}
                   </TableCell>
                   <TableCell

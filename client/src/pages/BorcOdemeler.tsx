@@ -25,6 +25,23 @@ import { useFormatters } from "@/lib/useFormatters";
 import { applyPersonFilter } from "@/lib/personFilter";
 import { isDemoMode, demoDisabledProps } from "@/lib/demoMode";
 import type { Debt, Installment, AnnualPayment } from "@/hooks/useBudgetData";
+import { useActuals } from "@/hooks/useActuals";
+import {
+  debtTransactionCategory,
+  installmentPaidCount,
+  isInstallmentFinished,
+  paidForCategory,
+} from "@shared/actuals";
+import type { CategoryMonthTotal } from "@shared/transactions";
+
+/** Paid so far for a debt, from its ledger category; null = no match. */
+type DebtPaid = { category: string; count: number; amount: number } | null;
+
+function debtPaid(debt: Debt, rows: CategoryMonthTotal[]): DebtPaid {
+  const category = debtTransactionCategory(debt.name);
+  if (!category) return null;
+  return { category, ...paidForCategory(rows, category) };
+}
 
 const TABS = ["Borçlar", "Taksitler", "Yıllık Ödemeler"] as const;
 type Tab = (typeof TABS)[number];
@@ -158,10 +175,13 @@ function MiniStatCard({
   label,
   amount,
   color,
+  count,
 }: {
   label: string;
   amount: number;
   color?: string;
+  /** Render as a plain count instead of money. */
+  count?: boolean;
 }) {
   const { fm } = useFormatters();
   return (
@@ -176,7 +196,7 @@ function MiniStatCard({
           color: color ?? "var(--text-primary)",
         }}
       >
-        {fm(amount)}
+        {count ? amount : fm(amount)}
       </div>
     </div>
   );
@@ -195,6 +215,7 @@ function DebtsTab({
   const { t } = useTranslation();
   const { fm } = useFormatters();
   const { budgetData, updateDebt } = useBudget();
+  const { categories } = useActuals();
 
   const filtered = useMemo(
     () => applyPersonFilter(budgetData.debts, globalFilter),
@@ -203,8 +224,10 @@ function DebtsTab({
 
   const totalDebt = filtered.reduce((s, d) => s + d.totalDebt, 0);
   const totalMonthly = filtered.reduce((s, d) => s + d.monthlyPayment, 0);
+  // Paid = matched bank transactions only (no estimate for unmatched debts).
   const remaining = filtered.reduce(
-    (s, d) => s + Math.max(0, d.totalDebt - d.monthlyPayment),
+    (s, d) =>
+      s + Math.max(0, d.totalDebt - (debtPaid(d, categories)?.amount ?? 0)),
     0
   );
   const activeCount = filtered.length;
@@ -270,6 +293,7 @@ function DebtsTab({
             <DebtCard
               key={d.id}
               debt={d}
+              paidInfo={debtPaid(d, categories)}
               onEdit={() => onEdit(d)}
               onDelete={() => onDelete(d)}
               onMarkPaid={() => updateDebt(d.id, { status: "Odendi" })}
@@ -284,12 +308,14 @@ function DebtsTab({
 
 function DebtCard({
   debt,
+  paidInfo,
   onEdit,
   onDelete,
   onMarkPaid,
   onChangeStatus,
 }: {
   debt: Debt;
+  paidInfo: DebtPaid;
   onEdit: () => void;
   onDelete: () => void;
   onMarkPaid?: () => void;
@@ -299,8 +325,8 @@ function DebtCard({
   const { fm, fp } = useFormatters();
   const { updateDebt } = useBudget();
   const { person1Name, person2Name } = usePerson();
-  // monthlyPayment is "this month's payment" — rough progress placeholder
-  const paid = Math.min(debt.totalDebt, debt.monthlyPayment);
+  // Paid = sum of matched bank transactions (e.g. "Kredi taksiti (Erste)").
+  const paid = Math.min(debt.totalDebt, paidInfo?.amount ?? 0);
   const paidProgress =
     debt.totalDebt > 0 ? Math.min(1, paid / debt.totalDebt) : 0;
   const pctPaid = Math.round(paidProgress * 100);
@@ -427,7 +453,10 @@ function DebtCard({
             }}
           >
             <span className="tnum" style={{ color: "var(--accent-green)" }}>
-              {t("borc.paid_label")}: {fm(paid)} ({fp(pctPaid)})
+              {t("borc.paid_label")}:{" "}
+              {paidInfo
+                ? `${fm(paid)} · ${paidInfo.count} taksit (${fp(pctPaid)})`
+                : "hareketlerde eşleşme yok"}
             </span>
             <span
               className="tnum"
@@ -589,10 +618,17 @@ function InstallmentsTab({
     [budgetData.installments, globalFilter]
   );
 
-  const totalActive = filtered.length;
-  const totalMonthly = filtered.reduce((s, i) => s + i.monthlyAmount, 0);
-  const totalRemaining = filtered.reduce(
-    (s, i) => s + Math.max(0, i.totalAmount - i.monthlyAmount * paidCount(i)),
+  const today = new Date();
+  const active = filtered.filter(i => !isInstallmentFinished(i, today));
+  const totalActive = active.length;
+  const totalMonthly = active.reduce((s, i) => s + i.monthlyAmount, 0);
+  const totalRemaining = active.reduce(
+    (s, i) =>
+      s +
+      Math.max(
+        0,
+        i.totalAmount - i.monthlyAmount * installmentPaidCount(i, today)
+      ),
     0
   );
 
@@ -625,6 +661,7 @@ function InstallmentsTab({
           label={t("borc.active_installments")}
           amount={totalActive}
           color="var(--accent-green)"
+          count
         />
       </div>
 
@@ -656,14 +693,6 @@ function InstallmentsTab({
   );
 }
 
-function paidCount(i: Installment): number {
-  const now = new Date();
-  const months =
-    (now.getFullYear() - i.startYear) * 12 +
-    (now.getMonth() + 1 - i.startMonth);
-  return Math.max(0, Math.min(i.installmentCount, months + 1));
-}
-
 function InstallmentCard({
   inst,
   onEdit,
@@ -677,7 +706,7 @@ function InstallmentCard({
   const { fm, fp } = useFormatters();
   const { updateInstallment } = useBudget();
   const { person1Name, person2Name } = usePerson();
-  const paid = paidCount(inst);
+  const paid = installmentPaidCount(inst, new Date());
   const progress = inst.installmentCount > 0 ? paid / inst.installmentCount : 0;
   const remainingCount = inst.installmentCount - paid;
 

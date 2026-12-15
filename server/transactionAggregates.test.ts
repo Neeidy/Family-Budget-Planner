@@ -195,7 +195,9 @@ describe("transactions.monthlySummary / categoryTotals — router", () => {
     const caller = appRouter.createCaller(makeCtx({ isGuest: false, family }));
     const c = await caller.transactions.categoryTotals();
     expect(
-      c.find(r => r.month === "2026-10" && r.category === "Restoran ve fast food")
+      c.find(
+        r => r.month === "2026-10" && r.category === "Restoran ve fast food"
+      )
     ).toMatchObject({ budgetKey: "Yiyecek", expense: 45, count: 1 });
   });
 
@@ -327,7 +329,9 @@ describe("plan vs actual helpers", () => {
   });
 
   it("Erste debt reads paid count/amount from 'Kredi taksiti (Erste)'", () => {
-    expect(debtTransactionCategory("Erste Kredi")).toBe("Kredi taksiti (Erste)");
+    expect(debtTransactionCategory("Erste Kredi")).toBe(
+      "Kredi taksiti (Erste)"
+    );
     expect(debtTransactionCategory("Barclays")).toBeNull();
     expect(paidForCategory(cats, "Kredi taksiti (Erste)")).toEqual({
       count: 2,
