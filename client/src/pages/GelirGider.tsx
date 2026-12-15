@@ -159,10 +159,13 @@ function OwnerBadge({
   owner,
   person1Name,
   person2Name,
+  compact = false,
 }: {
   owner: string;
   person1Name: string;
   person2Name: string;
+  /** Avatar only (narrow screens); name stays in the tooltip. */
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const who: AvatarWho =
@@ -174,9 +177,14 @@ function OwnerBadge({
         ? person2Name
         : t("filter.home");
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+    <span
+      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+      title={name}
+    >
       <Avatar who={who} size={20} />
-      <span style={{ fontSize: 13, fontWeight: 500 }}>{name}</span>
+      {!compact && (
+        <span style={{ fontSize: 13, fontWeight: 500 }}>{name}</span>
+      )}
     </span>
   );
 }
@@ -379,6 +387,7 @@ function ExpensesTab({
   const { person1Name, person2Name } = usePerson();
   const [statusFilter, setStatusFilter] = useState<ExpenseStatus>("tumu");
   const actuals = useActuals();
+  const isMobile = !!useIsMobile();
 
   const afterGlobal = useMemo(
     () => applyPersonFilter(budgetData.expenses, globalFilter),
@@ -475,7 +484,11 @@ function ExpensesTab({
               <DataTable
                 columns={[
                   { header: t("gelir_gider.table.person"), width: "auto" },
-                  { header: t("gelir_gider.table.category"), width: "auto" },
+                  {
+                    header: t("gelir_gider.table.category"),
+                    width: "auto",
+                    hideOnMobile: true,
+                  },
                   {
                     header: t("gelir_gider.table.expense_name"),
                     width: "auto",
@@ -487,7 +500,7 @@ function ExpensesTab({
                   },
                   {
                     header: t("gelir_gider.table.amount"),
-                    width: 120,
+                    width: isMobile ? undefined : 120,
                     align: "right",
                   },
                   {
@@ -497,7 +510,7 @@ function ExpensesTab({
                   },
                   {
                     header: t("gelir_gider.table.action"),
-                    width: 130,
+                    width: isMobile ? undefined : 130,
                     align: "center",
                   },
                 ]}
@@ -508,6 +521,7 @@ function ExpensesTab({
                       owner={expense.owner}
                       person1Name={person1Name}
                       person2Name={person2Name}
+                      compact={isMobile}
                     />,
                     <CategoryPill cat={expense.category} size="sm" />,
                     <div>
