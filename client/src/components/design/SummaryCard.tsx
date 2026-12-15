@@ -27,6 +27,7 @@ export function SummaryCard({
       className="card lift"
       style={{
         padding: "16px 20px",
+        minWidth: 0,
       }}
     >
       <div
@@ -77,7 +78,14 @@ export function SummaryCard({
       </div>
       <div
         className="hero-num"
-        style={{ fontSize: 28, fontWeight: 700, marginTop: 10, color: c }}
+        style={{
+          // Shrinks on narrow phones so two cards fit side by side at 360px.
+          fontSize: "clamp(1.25rem, 6vw, 1.75rem)",
+          fontWeight: 700,
+          marginTop: 10,
+          color: c,
+          overflowWrap: "anywhere",
+        }}
       >
         {amount}
       </div>

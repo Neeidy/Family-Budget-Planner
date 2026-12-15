@@ -582,7 +582,7 @@ export function Dashboard() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: mobile ? "1fr" : "1fr 1fr",
+          gridTemplateColumns: mobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))",
           gap: mobile ? 12 : 16,
           position: "relative",
           alignItems: "stretch",
@@ -597,7 +597,12 @@ export function Dashboard() {
         >
           <div className="section-label">{t("dashboard.this_month_net")}</div>
           <div
-            style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 4 }}
+            style={{
+              fontSize: 11,
+              color: "var(--text-tertiary)",
+              marginTop: 4,
+              paddingRight: 72, // keep clear of the floating HealthBubble
+            }}
           >
             Gerçekleşen · banka hareketleri · {focusMonthLabel}
             {!actuals.isCurrentMonth && " (son veri)"}
@@ -739,7 +744,7 @@ export function Dashboard() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: mobile ? "1fr" : "repeat(3, 1fr)",
+          gridTemplateColumns: mobile ? "minmax(0, 1fr)" : "repeat(3, minmax(0, 1fr))",
           gap: mobile ? 12 : 16,
         }}
       >
@@ -749,7 +754,7 @@ export function Dashboard() {
             name: person1Name.toUpperCase(),
           })}
           amount={fm(fullTotals.myExpensesOwn + fullTotals.myHomeShare)}
-          subtitle={`${t("dashboard.owner_card.own_label")}: ${fm(fullTotals.myExpensesOwn)} · ${t("dashboard.owner_card.home_share_label")}: ${fm(fullTotals.myHomeShare)}`}
+          subtitle={`Plan · ${t("dashboard.owner_card.own_label")}: ${fm(fullTotals.myExpensesOwn)} · ${t("dashboard.owner_card.home_share_label")}: ${fm(fullTotals.myHomeShare)}`}
           cats={yigitCats}
           expandable
           isExpanded={expandedOwner === "Benim"}
@@ -764,7 +769,7 @@ export function Dashboard() {
             name: person2Name.toUpperCase(),
           })}
           amount={fm(fullTotals.spouseExpensesOwn + fullTotals.spouseHomeShare)}
-          subtitle={`${t("dashboard.owner_card.own_label")}: ${fm(fullTotals.spouseExpensesOwn)} · ${t("dashboard.owner_card.home_share_label")}: ${fm(fullTotals.spouseHomeShare)}`}
+          subtitle={`Plan · ${t("dashboard.owner_card.own_label")}: ${fm(fullTotals.spouseExpensesOwn)} · ${t("dashboard.owner_card.home_share_label")}: ${fm(fullTotals.spouseHomeShare)}`}
           cats={arzuCats}
           expandable
           isExpanded={expandedOwner === "Esim"}
@@ -777,7 +782,7 @@ export function Dashboard() {
           who="ev"
           title={t("dashboard.owner_card.title.home")}
           amount={fm(fullTotals.homeExpenses)}
-          subtitle={`${t("dashboard.owner_card.each_label")}: ${fm(fullTotals.homeExpenses / 2)}`}
+          subtitle={`Plan · ${t("dashboard.owner_card.each_label")}: ${fm(fullTotals.homeExpenses / 2)}`}
           cats={evCats}
           expandable
           isExpanded={expandedOwner === "Ev"}
@@ -792,7 +797,9 @@ export function Dashboard() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: mobile ? "1fr 1fr" : "repeat(4, 1fr)",
+          gridTemplateColumns: mobile
+            ? "repeat(2, minmax(0, 1fr))"
+            : "repeat(4, minmax(0, 1fr))",
           gap: mobile ? 10 : 14,
         }}
       >
@@ -906,8 +913,8 @@ export function Dashboard() {
                 style={{
                   display: "grid",
                   gridTemplateColumns: mobile
-                    ? "90px 1fr 60px"
-                    : "120px 1fr 80px",
+                    ? "minmax(0, 84px) minmax(0, 1fr) auto"
+                    : "minmax(0, 120px) minmax(0, 1fr) auto",
                   gap: 12,
                   alignItems: "center",
                 }}
@@ -964,7 +971,13 @@ export function Dashboard() {
                   }}
                 >
                   {fmShort(b.real)}
-                  <span style={{ color: "var(--text-muted)" }}>
+                  {/* Plan on its own line on phones so the column stays narrow */}
+                  <span
+                    style={{
+                      color: "var(--text-muted)",
+                      display: mobile ? "block" : "inline",
+                    }}
+                  >
                     /{fmShort(b.plan)}
                   </span>
                 </div>

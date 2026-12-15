@@ -545,6 +545,7 @@ function DashboardLayoutContent({
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
+              gap: 8,
               padding: "14px 18px",
               background: "var(--bg-base)",
               borderBottom: "1px solid var(--border-faint)",
@@ -553,7 +554,15 @@ function DashboardLayoutContent({
               zIndex: 20,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flex: 1,
+                minWidth: 0,
+              }}
+            >
               <SidebarTrigger className="h-9 w-9 rounded-lg" />
               {/* Single 32x32 gradient panda box (NO duplicate emoji) */}
               <div
@@ -592,13 +601,22 @@ function DashboardLayoutContent({
                     color: "var(--text-tertiary)",
                     marginTop: 1,
                     whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                   }}
                 >
                   {activeMenuItem ? t(activeMenuItem.labelKey) : t("nav.home")}
                 </div>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: 6,
+                alignItems: "center",
+                flexShrink: 0,
+              }}
+            >
               <button
                 onClick={toggleTheme}
                 style={{

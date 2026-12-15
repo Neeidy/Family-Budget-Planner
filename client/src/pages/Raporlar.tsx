@@ -3,7 +3,13 @@ import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useActuals } from "@/hooks/useActuals";
 import { useIsMobile } from "@/hooks/useMobile";
-import { categoryChanges, pctChange, prevMonthKey } from "@shared/actuals";
+import {
+  categoryChanges,
+  monthKeyOf,
+  pctChange,
+  prevMonthKey,
+} from "@shared/actuals";
+import { FALLBACK_BUDGET_KEY } from "@shared/categoryMap";
 import { TabBar, CategoryPill } from "@/components/design";
 import {
   LineAreaChart,
@@ -191,9 +197,15 @@ function useReportWindow(range: Range) {
     const inWindow = new Set(window);
     const summary = new Map(actuals.months.map(m => [m.month, m]));
     const byKey = new Map<string, number>();
+    // "Diğer" broken down by ledger category, so the catch-all is explainable.
+    const other = new Map<string, number>();
     for (const r of actuals.categories) {
       if (!inWindow.has(r.month)) continue;
       byKey.set(r.budgetKey, (byKey.get(r.budgetKey) ?? 0) + r.expense);
+      if (r.budgetKey === FALLBACK_BUDGET_KEY) {
+        const k = r.category ?? "Kategorisiz";
+        other.set(k, (other.get(k) ?? 0) + r.expense);
+      }
     }
     const byCategory = Array.from(byKey.entries()).sort((a, b) => b[1] - a[1]);
     return {
@@ -204,6 +216,9 @@ function useReportWindow(range: Range) {
       expense: (m: string) => Math.abs(summary.get(m)?.expense ?? 0),
       net: (m: string) => summary.get(m)?.net ?? 0,
       byCategory,
+      otherBreakdown: Array.from(other.entries()).sort((a, b) => b[1] - a[1]),
+      /** The window ends in the running calendar month (partial data). */
+      lastIsPartial: last === monthKeyOf(new Date()),
       categories: actuals.categories,
       isLoading: actuals.isLoading,
     };
@@ -250,10 +265,11 @@ function AylikTab({ range }: { range: Range }) {
           deltaPct === null
             ? undefined
             : {
-                value: t("raporlar.delta_vs_last_month", {
-                  dir: deltaPct >= 0 ? "↑" : "↓",
-                  pct: Math.abs(deltaPct).toFixed(1),
-                }),
+                value:
+                  t("raporlar.delta_vs_last_month", {
+                    dir: deltaPct >= 0 ? "↑" : "↓",
+                    pct: Math.abs(deltaPct).toFixed(1),
+                  }) + (w.lastIsPartial ? " (ay devam ediyor)" : ""),
                 positive: deltaPct < 0,
               }
         }
@@ -356,12 +372,14 @@ function AylikTab({ range }: { range: Range }) {
           cat={topIncrease?.budgetKey}
           amount={topIncrease?.current ?? 0}
           pct={topIncrease?.pct ?? null}
+          partial={w.lastIsPartial}
         />
         <DeltaCard
           label={t("raporlar.least_spent_category")}
           cat={lowCat?.budgetKey}
           amount={lowCat?.current ?? 0}
           pct={lowCat?.pct ?? null}
+          partial={w.lastIsPartial}
         />
       </div>
 
@@ -403,12 +421,15 @@ function DeltaCard({
   cat,
   amount,
   pct,
+  partial,
 }: {
   label: string;
   cat?: string;
   amount: number;
   /** % change vs previous month; null = no spend last month. */
   pct: number | null;
+  /** Month still running: the change compares a partial month. */
+  partial?: boolean;
 }) {
   const { t } = useTranslation();
   const { fm } = useFormatters();
@@ -481,6 +502,11 @@ function DeltaCard({
           </span>
         )}
       </div>
+      {cat && partial && (
+        <div style={{ fontSize: 11, color: "var(--text-tertiary)" }}>
+          Geçen aya göre (ay devam ediyor)
+        </div>
+      )}
     </div>
   );
 }
@@ -655,6 +681,48 @@ function AnalitikTab({ range }: { range: Range }) {
         </div>
       </div>
 
+      {/* "Diğer" breakdown — top ledger categories inside the catch-all key */}
+      {w.otherBreakdown.length > 0 && (
+        <div
+          style={{
+            background: "var(--bg-surface)",
+            borderRadius: "var(--r-lg)",
+            boxShadow: "var(--shadow-card)",
+            padding: mobile ? 16 : 24,
+          }}
+        >
+          <div className="section-label" style={{ marginBottom: 4 }}>
+            DİĞER'İN KIRILIMI
+          </div>
+          <div
+            style={{ fontSize: 12, color: "var(--text-tertiary)", marginBottom: 12 }}
+          >
+            Bütçe kategorisine eşlenmeyen harcamalar: {fm(byCategory.find(([k]) => k === "Diger")?.[1] ?? 0)}
+            {totalSpent > 0 &&
+              ` (toplamın %${Math.round(((byCategory.find(([k]) => k === "Diger")?.[1] ?? 0) / totalSpent) * 100)})`}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {w.otherBreakdown.slice(0, 6).map(([cat, val]) => (
+              <div
+                key={cat}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  fontSize: 13,
+                  minWidth: 0,
+                }}
+              >
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{cat}</span>
+                <span className="hero-num" style={{ fontWeight: 700, whiteSpace: "nowrap" }}>
+                  {fm(val)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Net savings trend */}
       <div
         style={{
@@ -684,7 +752,7 @@ function AnalitikTab({ range }: { range: Range }) {
         <div
           style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 8 }}
         >
-          Aralık boyunca birikimli net (gelir − gider), banka hareketlerinden.
+          Seçili dönemde birikimli net (gelir − gider), banka hareketlerinden.
         </div>
       </div>
 
