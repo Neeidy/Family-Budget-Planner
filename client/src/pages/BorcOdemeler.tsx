@@ -42,7 +42,7 @@ function debtPaid(
   all: Debt[],
   rows: CategoryMonthTotal[]
 ): DebtPaid {
-  const category = debtTransactionCategory(debt, all);
+  const category = debtTransactionCategory(debt, all, rows);
   if (!category) return null;
   return { category, ...paidForCategory(rows, category) };
 }

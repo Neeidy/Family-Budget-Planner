@@ -150,24 +150,26 @@ export function budgetKeyForTransaction(
 /**
  * Plan subcategory / item-name token (normalised, see norm) → ledger
  * categories. Lets e.g. "Araba | Sigorta" compare with "Sigorta" rows instead
- * of the whole Araba key (fuel). Tokens are matched as substrings.
+ * of the whole Araba key (fuel). Tokens match whole words; a trailing "*"
+ * also allows suffixes ("Sigortası"), used only where no other word shares
+ * the stem (not "taksi" ↔ "taksit", "kira" ↔ "kiralama").
  */
 const SUBCATEGORY_TO_LEDGER: readonly [string, readonly string[]][] = [
-  ["sigorta", ["Sigorta"]],
-  ["versicherung", ["Sigorta"]],
+  ["sigorta*", ["Sigorta"]],
+  ["versicherung*", ["Sigorta"]],
   ["kira", ["Kira", "Konut: kira ve ev giderleri"]],
   ["miete", ["Kira", "Konut: kira ve ev giderleri"]],
   ["strom", ["Enerji"]],
-  ["elektrik", ["Enerji"]],
+  ["elektrik*", ["Enerji"]],
   ["fernwarme", ["Enerji"]],
-  ["dogalgaz", ["Enerji"]],
-  ["internet", ["İnternet"]],
+  ["dogalgaz*", ["Enerji"]],
+  ["internet*", ["İnternet"]],
   ["glasfaser", ["İnternet"]],
   ["mobil", ["Telefon"]],
-  ["telefon", ["Telefon"]],
-  ["yakit", ["Yakıt"]],
-  ["tankstelle", ["Yakıt"]],
-  ["otopark", ["Otopark ve yol ücreti"]],
+  ["telefon*", ["Telefon"]],
+  ["yakit*", ["Yakıt"]],
+  ["tankstelle*", ["Yakıt"]],
+  ["otopark*", ["Otopark ve yol ücreti"]],
   ["parkpickerl", ["Otopark ve yol ücreti"]],
   ["vignette", ["Otopark ve yol ücreti"]],
   ["tamir", ["Araç bakımı"]],
@@ -176,10 +178,10 @@ const SUBCATEGORY_TO_LEDGER: readonly [string, readonly string[]][] = [
   ["wienerlinien", ["Toplu taşıma"]],
   ["taksi", ["Taksi ve Uber"]],
   ["ucak", ["Uçak bileti"]],
-  ["apotheke", ["Sağlık"]],
-  ["doktor", ["Sağlık"]],
-  ["market", ["Market"]],
-  ["restoran", ["Restoran ve fast food"]],
+  ["apotheke*", ["Sağlık"]],
+  ["doktor*", ["Sağlık"]],
+  ["market*", ["Market"]],
+  ["restoran*", ["Restoran ve fast food"]],
   ["lieferando", ["Yemek siparişi"]],
 ];
 
@@ -204,9 +206,22 @@ export function planMatcher(item: {
     const label = KNOWN_MERCHANTS.find(m => m.key === merchant)!.label;
     return { id: `m:${merchant}`, kind: "merchant", merchant, label };
   }
-  const n = norm(sub);
-  if (n) {
-    const hit = SUBCATEGORY_TO_LEDGER.find(([tok]) => n.includes(tok));
+  // Whole words only ("Taksit" must not hit "taksi", "Automobil" not "mobil");
+  // adjacent pairs too, so "Wiener Linien" meets "wienerlinien".
+  const words = sub
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+  const terms = new Set(words);
+  for (let i = 0; i + 1 < words.length; i++) terms.add(words[i] + words[i + 1]);
+  if (terms.size > 0) {
+    const hit = SUBCATEGORY_TO_LEDGER.find(([tok]) =>
+      tok.endsWith("*")
+        ? Array.from(terms).some(w => w.startsWith(tok.slice(0, -1)))
+        : terms.has(tok)
+    );
     if (hit) {
       const categories = hit[1];
       return {

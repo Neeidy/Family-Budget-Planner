@@ -26,6 +26,7 @@ import {
   TRANSACTION_CATEGORY_TO_BUDGET_KEY,
   budgetKeyForPlan,
   budgetKeyForTransaction,
+  planMatcher,
 } from "../shared/categoryMap";
 import { CATEGORIES } from "../shared/categories";
 import {
@@ -330,6 +331,33 @@ describe("plan vs actual helpers", () => {
     expect(r.get("abo")).toMatchObject({ actual: 9.99 });
   });
 
+  it("plan item names match whole words, not substrings", () => {
+    expect(
+      planMatcher({ category: "Diger", subcategory: "Kredi taksiti" })
+    ).toMatchObject({ kind: "key", key: "Diger" });
+    expect(
+      planMatcher({ category: "Araba", subcategory: "Araç kiralama" })
+    ).toMatchObject({ kind: "key", key: "Araba" });
+    expect(
+      planMatcher({ category: "Araba", subcategory: "Automobil Club" })
+    ).toMatchObject({ kind: "key" });
+    expect(
+      planMatcher({ category: "Ulasim", subcategory: "Taksi" })
+    ).toMatchObject({ kind: "ledger", categories: ["Taksi ve Uber"] });
+    expect(
+      planMatcher({ category: "Saglik", subcategory: "Özel Sağlık Sigortası" })
+    ).toMatchObject({ kind: "ledger", categories: ["Sigorta"] });
+    expect(
+      planMatcher({
+        category: "Ulasim",
+        subcategory: "Wiener Linien Jahreskarte",
+      })
+    ).toMatchObject({ kind: "ledger", categories: ["Toplu taşıma"] });
+    expect(
+      planMatcher({ category: "AI", subcategory: "Claude Pro" })
+    ).toMatchObject({ kind: "merchant", merchant: "claude" });
+  });
+
   it("AI services in 'Dijital abonelik' go to the AI budget key", () => {
     const cats = expenseByMonthCategory([
       {
@@ -430,9 +458,35 @@ describe("plan vs actual helpers", () => {
     expect(Math.round((4939.49 - paid.amount) * 100) / 100).toBe(3091.01);
   });
 
+  it("debt link ignores card debts and breaks ties by monthly payment", () => {
+    const rows = expenseByMonthCategory(
+      [1, 2, 3].map(m => ({
+        date: `2026-0${m}-05`,
+        amount: -154.04,
+        category: "Kredi taksiti (Erste)",
+      }))
+    );
+    const kredi = { id: "k", name: "Kredi", monthlyPayment: 154.04 };
+    const card = { id: "c", name: "Garanti kredi kartı", monthlyPayment: 300 };
+    expect(debtTransactionCategory(kredi, [kredi, card], rows)).toBe(
+      "Kredi taksiti (Erste)"
+    );
+    expect(debtTransactionCategory(card, [kredi, card], rows)).toBeNull();
+    const other = { id: "o", name: "Kredi Bank Austria", monthlyPayment: 99 };
+    expect(debtTransactionCategory(kredi, [kredi, other], rows)).toBe(
+      "Kredi taksiti (Erste)"
+    );
+    expect(debtTransactionCategory(other, [kredi, other], rows)).toBeNull();
+    const unnamed = { id: "u", name: "Auto", monthlyPayment: 154.04 };
+    expect(debtTransactionCategory(unnamed, [unnamed], rows)).toBe(
+      "Kredi taksiti (Erste)"
+    );
+  });
+
   it("debt link: explicit choice wins, '' = unlinked, ambiguity = none", () => {
+    // a lone non-loan debt is not linked by name alone
     const only = { id: "x", name: "Auto" };
-    expect(debtTransactionCategory(only, [only])).toBe("Kredi taksiti (Erste)");
+    expect(debtTransactionCategory(only, [only])).toBeNull();
     const off = { id: "k", name: "Kredi", transactionCategory: "" };
     expect(debtTransactionCategory(off, [off])).toBeNull();
     const set = {

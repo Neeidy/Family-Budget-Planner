@@ -212,28 +212,51 @@ export const DEBT_LEDGER_CATEGORIES = [
   "Taksitli alışveriş ödemesi",
 ] as const;
 
-type DebtLike = { id: string; name: string; transactionCategory?: string };
+type DebtLike = {
+  id: string;
+  name: string;
+  monthlyPayment?: number;
+  transactionCategory?: string;
+};
 
 const LOAN_NAME = /\b(kredi|kredit|darlehen|loan)\b|erste/i;
+const CARD_NAME = /kart|card|karte/i;
 
 /**
  * Ledger category whose transactions are this debt's payments.
  *  - explicit `transactionCategory` wins ("" = explicitly not linked)
- *  - otherwise, by default, the single loan-like debt (name "Kredi",
- *    "Erste…", "Darlehen"…; or the only debt at all) → "Kredi taksiti (Erste)",
- *    unless another debt is already linked to it explicitly
+ *  - otherwise the default link to "Kredi taksiti (Erste)" goes to exactly
+ *    one unlinked, non-card debt: the single loan-named one ("Kredi",
+ *    "Erste…", "Darlehen"), with ties — or no loan name at all — broken by
+ *    monthlyPayment equal to the ledger's per-payment amount. Ambiguous → none.
+ *    Nothing is linked by default if another debt is linked to it explicitly.
  */
 export function debtTransactionCategory(
   debt: DebtLike,
-  all: DebtLike[]
+  all: DebtLike[],
+  rows: CategoryMonthTotal[] = []
 ): string | null {
   if (debt.transactionCategory !== undefined)
     return debt.transactionCategory || null;
   const ERSTE = DEBT_LEDGER_CATEGORIES[0];
   if (all.some(d => d.transactionCategory === ERSTE)) return null;
-  const auto = all.filter(d => d.transactionCategory === undefined);
+  const auto = all.filter(
+    d => d.transactionCategory === undefined && !CARD_NAME.test(d.name)
+  );
+  const paid = paidForCategory(rows, ERSTE);
+  const perPayment = paid.count > 0 ? paid.amount / paid.count : null;
+  const paysErste = (d: DebtLike) =>
+    perPayment !== null &&
+    !!d.monthlyPayment &&
+    Math.abs(d.monthlyPayment - perPayment) < 0.01;
   const loans = auto.filter(d => LOAN_NAME.test(d.name));
-  const pick = loans.length === 1 ? loans[0] : all.length === 1 ? all[0] : null;
+  const pool = loans.length > 0 ? loans : auto;
+  const pick =
+    loans.length === 1
+      ? loans[0]
+      : pool.filter(paysErste).length === 1
+        ? pool.filter(paysErste)[0]
+        : null;
   return pick?.id === debt.id ? ERSTE : null;
 }
 
