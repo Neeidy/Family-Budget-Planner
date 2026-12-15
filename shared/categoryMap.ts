@@ -94,9 +94,28 @@ export function budgetKeyForPlan(category: string | null | undefined): string {
   return KEY_BY_NORM.get(n) ?? LEGACY_PLAN_ALIASES[n] ?? FALLBACK_BUDGET_KEY;
 }
 
+/**
+ * App Store charges ("APPLE.COM/BILL") carry no app name; the ledger keeps the
+ * original TRY amount in the description. These amounts were matched to
+ * Apple receipt e-mails (Claude Max 6.999,99; Grok 875 / 1.749,99 / 6.299,99;
+ * 9.999,99 per the owner an earlier Claude plan).
+ */
+const APPLE_CLAUDE = /apple\.com.?bill.*\b(6\.999,99|9\.999,99) TL/i;
+const APPLE_GROK = /apple\.com.?bill.*\b(875,00|1\.749,99|6\.299,99) TL/i;
+
+/** Turkish dotted/dotless I would otherwise defeat /i matching ("NETFLİX"). */
+export function foldTr(text: string): string {
+  return text.replace(/İ/g, "I").replace(/ı/g, "i");
+}
+
 /** Dijital abonelik rows paid to these go to the "AI" budget key. */
-export const AI_MERCHANT_PATTERN =
-  /anthropic|claude|openai|chatgpt|perplexity|cursor|midjourney/i;
+export const AI_MERCHANT_PATTERN = new RegExp(
+  "anthropic|claude|openai|chatgpt|perplexity|cursor|midjourney|\\bgrok\\b|x\\.ai|" +
+    APPLE_CLAUDE.source +
+    "|" +
+    APPLE_GROK.source,
+  "i"
+);
 
 /**
  * Merchants a plan item can name directly (e.g. subcategory "Netflix").
@@ -112,19 +131,28 @@ export const KNOWN_MERCHANTS: readonly {
   { key: "disney", label: "Disney+", pattern: /disney/i },
   { key: "youtube", label: "YouTube", pattern: /youtube/i },
   { key: "audible", label: "Audible", pattern: /audible/i },
-  { key: "claude", label: "Claude", pattern: /anthropic|claude/i },
+  {
+    key: "claude",
+    label: "Claude",
+    pattern: new RegExp("anthropic|claude|" + APPLE_CLAUDE.source, "i"),
+  },
   { key: "chatgpt", label: "ChatGPT", pattern: /openai|chatgpt/i },
   { key: "perplexity", label: "Perplexity", pattern: /perplexity/i },
   { key: "cursor", label: "Cursor", pattern: /cursor/i },
   { key: "midjourney", label: "Midjourney", pattern: /midjourney/i },
   { key: "github", label: "GitHub", pattern: /github/i },
-  { key: "grok", label: "Grok", pattern: /\bgrok\b|x\.ai/i },
+  {
+    key: "grok",
+    label: "Grok",
+    pattern: new RegExp("\\bgrok\\b|x\\.ai|" + APPLE_GROK.source, "i"),
+  },
 ];
 
 /** Known merchant key for a free text (counterparty, description, plan name). */
 export function merchantOf(text: string | null | undefined): string | null {
   if (!text) return null;
-  return KNOWN_MERCHANTS.find(m => m.pattern.test(text))?.key ?? null;
+  const t = foldTr(text);
+  return KNOWN_MERCHANTS.find(m => m.pattern.test(t))?.key ?? null;
 }
 
 /**
@@ -136,7 +164,11 @@ export function budgetKeyForTransaction(
   text?: string | null
 ): string {
   if (!category) return FALLBACK_BUDGET_KEY;
-  if (category === "Dijital abonelik" && text && AI_MERCHANT_PATTERN.test(text))
+  if (
+    category === "Dijital abonelik" &&
+    text &&
+    AI_MERCHANT_PATTERN.test(foldTr(text))
+  )
     return "AI";
   return (
     TRANSACTION_CATEGORY_TO_BUDGET_KEY[category] ??

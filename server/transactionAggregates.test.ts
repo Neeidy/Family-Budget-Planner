@@ -26,6 +26,7 @@ import {
   TRANSACTION_CATEGORY_TO_BUDGET_KEY,
   budgetKeyForPlan,
   budgetKeyForTransaction,
+  merchantOf,
   planMatcher,
 } from "../shared/categoryMap";
 import { CATEGORIES } from "../shared/categories";
@@ -520,5 +521,24 @@ describe("plan vs actual helpers", () => {
     expect(
       categoryChanges(cats, "2026-10", "2026-09").every(c => c.pct === null)
     ).toBe(true);
+  });
+});
+
+describe("Apple-billed AI and Turkish dotted I", () => {
+  it("maps App Store charges to Claude/Grok by their ledger TRY amount", () => {
+    const claude = "APPLE.COM/BILL 6.999,99 TL · ECB kuru 53,7039 (2026-07-12)";
+    const grok = "APPLE.COM/BILL 1.749,99 TL · ECB kuru 55,9 (2026-11-15)";
+    expect(merchantOf(claude)).toBe("claude");
+    expect(merchantOf(grok)).toBe("grok");
+    expect(budgetKeyForTransaction("Dijital abonelik", claude)).toBe("AI");
+    expect(budgetKeyForTransaction("Dijital abonelik", grok)).toBe("AI");
+  });
+  it("leaves other App Store charges out of AI", () => {
+    const icloud = "APPLE.COM/BILL 549,99 TL · ECB kuru 55,1 (2026-10-17)";
+    expect(merchantOf(icloud)).toBeNull();
+    expect(budgetKeyForTransaction("Dijital abonelik", icloud)).not.toBe("AI");
+  });
+  it("matches NETFLİX.COM written with Turkish İ", () => {
+    expect(merchantOf("NETFLİX.COM 189,99 TL")).toBe("netflix");
   });
 });

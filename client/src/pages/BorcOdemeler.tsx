@@ -243,7 +243,7 @@ function DebtsTab({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <HeroCard
-        label={t("borc.total_debt").toUpperCase()}
+        label={t("borc.remaining").toUpperCase()}
         value={fm(remaining)}
         accent="var(--status-danger)"
         subInfo={
