@@ -217,8 +217,10 @@ export function mapAdvanziaRow(
 }
 
 /**
- * Insert rows; on a duplicate (familyId, source, externalRef) only `category`
- * is refreshed, so a re-sync picks up ledger re-categorisations and nothing else.
+ * Insert rows; on a duplicate (familyId, source, externalRef) only the
+ * ledger-derived text fields (category, counterparty, description) are
+ * refreshed, so a re-sync picks up re-categorisations and parser fixes; date and
+ * amount never change for an existing key.
  */
 export async function insertTransactions(
   rows: InsertTransaction[]
@@ -232,7 +234,11 @@ export async function insertTransactions(
       .insert(transactions)
       .values(rows.slice(i, i + CHUNK))
       .onDuplicateKeyUpdate({
-        set: { category: sql.raw("values(`category`)") },
+        set: {
+          category: sql.raw("values(`category`)"),
+          counterparty: sql.raw("values(`counterparty`)"),
+          description: sql.raw("values(`description`)"),
+        },
       });
   }
 }
