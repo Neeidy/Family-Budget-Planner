@@ -151,6 +151,7 @@ describe("summarizeByMonth / expenseByMonthCategory (pure)", () => {
       month: "2026-11",
       category: "Market",
       budgetKey: "Yiyecek",
+      merchant: null,
       expense: 60.3,
       count: 2,
     });
@@ -272,11 +273,18 @@ describe("plan vs actual helpers", () => {
     expect(m.get("Diger")).toBe(164.03);
   });
 
+  const monthRow = (
+    category: string | null,
+    budgetKey: string,
+    expense: number,
+    merchant: string | null = null
+  ) => ({ month: "2026-12", category, budgetKey, merchant, expense, count: 1 });
+
   it("allocatePlanActuals: paid / pending / exceeded per plan item", () => {
-    const actual = new Map([
-      ["Yiyecek", 120],
-      ["Konut", 900],
-    ]);
+    const rows = [
+      monthRow("Market", "Yiyecek", 120),
+      monthRow("Kira", "Konut", 900),
+    ];
     const r = allocatePlanActuals(
       [
         { id: "a", category: "Yiyecek", amount: 100 },
@@ -284,13 +292,75 @@ describe("plan vs actual helpers", () => {
         { id: "c", category: "Konut", amount: 800 },
         { id: "d", category: "Ulasim", amount: 40 },
       ],
-      actual
+      rows
     );
     expect(r.get("a")?.status).toBe("Odendi");
     expect(r.get("b")?.status).toBe("Bekliyor");
     expect(r.get("b")?.planTotal).toBe(150);
     expect(r.get("c")?.status).toBe("Asildi");
     expect(r.get("d")).toMatchObject({ status: "Bekliyor", actual: 0 });
+  });
+
+  it("plan item 'Araba | Sigorta' compares with Sigorta rows, not fuel", () => {
+    const rows = [
+      monthRow("Yakıt", "Araba", 120),
+      monthRow("Sigorta", "Diger", 67.78), // HDI
+      monthRow("Dijital abonelik", "Abonelik", 13.99, "netflix"),
+      monthRow("Dijital abonelik", "Abonelik", 9.99),
+    ];
+    const r = allocatePlanActuals(
+      [
+        { id: "ins", category: "Araba", subcategory: "Sigorta", amount: 75 },
+        { id: "fuel", category: "Araba", subcategory: "Yakit", amount: 150 },
+        {
+          id: "nf",
+          category: "Abonelik",
+          subcategory: "Netflix",
+          amount: 13.99,
+        },
+        { id: "abo", category: "Abonelik", subcategory: "Diğer", amount: 10 },
+      ],
+      rows
+    );
+    expect(r.get("ins")).toMatchObject({ actual: 67.78, status: "Bekliyor" });
+    expect(r.get("ins")?.matcher).toMatchObject({ kind: "ledger" });
+    expect(r.get("fuel")).toMatchObject({ actual: 120, status: "Bekliyor" });
+    expect(r.get("nf")).toMatchObject({ actual: 13.99, status: "Odendi" });
+    // generic Abonelik item does not count the Netflix row again
+    expect(r.get("abo")).toMatchObject({ actual: 9.99 });
+  });
+
+  it("AI services in 'Dijital abonelik' go to the AI budget key", () => {
+    const cats = expenseByMonthCategory([
+      {
+        date: "2026-12-01",
+        amount: -21.6,
+        category: "Dijital abonelik",
+        counterparty: "ANTHROPIC",
+        description: "CLAUDE.AI SUBSCRIPTION",
+      },
+      {
+        date: "2026-12-02",
+        amount: -20,
+        category: "Dijital abonelik",
+        counterparty: "OPENAI *CHATGPT SUBSCR",
+        description: "",
+      },
+      {
+        date: "2026-12-03",
+        amount: -13.99,
+        category: "Dijital abonelik",
+        counterparty: "NETFLIX.COM",
+        description: "",
+      },
+    ]);
+    const byKey = spendByBudgetKey(cats, "2026-12");
+    expect(byKey.get("AI")).toBe(41.6);
+    expect(byKey.get("Abonelik")).toBe(13.99);
+    expect(cats.find(c => c.merchant === "netflix")?.budgetKey).toBe(
+      "Abonelik"
+    );
+    expect(budgetKeyForTransaction("Market", "ANTHROPIC")).toBe("Yiyecek");
   });
 
   it("budgetAdherence is computed from real spend, not a constant", () => {
@@ -329,14 +399,63 @@ describe("plan vs actual helpers", () => {
   });
 
   it("Erste debt reads paid count/amount from 'Kredi taksiti (Erste)'", () => {
-    expect(debtTransactionCategory("Erste Kredi")).toBe(
-      "Kredi taksiti (Erste)"
-    );
-    expect(debtTransactionCategory("Barclays")).toBeNull();
     expect(paidForCategory(cats, "Kredi taksiti (Erste)")).toEqual({
       count: 2,
       amount: 308.08,
     });
+  });
+
+  it("real plan debt named 'Kredi' links to Erste by default (12 × 154,04)", () => {
+    const debts = [
+      { id: "d1", name: "Kredi" },
+      { id: "d2", name: "HSBC Kreditkarte" },
+      { id: "d3", name: "Möbelix Möbelkredit" },
+    ];
+    expect(debtTransactionCategory(debts[0], debts)).toBe(
+      "Kredi taksiti (Erste)"
+    );
+    expect(debtTransactionCategory(debts[1], debts)).toBeNull();
+    expect(debtTransactionCategory(debts[2], debts)).toBeNull();
+
+    const erste = expenseByMonthCategory(
+      Array.from({ length: 12 }, (_, i) => ({
+        date: `2026-${String(i + 1).padStart(2, "0")}-05`,
+        amount: -154.04,
+        category: "Kredi taksiti (Erste)",
+        counterparty: "ERSTE BANK",
+      }))
+    );
+    const paid = paidForCategory(erste, "Kredi taksiti (Erste)");
+    expect(paid).toEqual({ count: 12, amount: 1848.48 });
+    expect(Math.round((4939.49 - paid.amount) * 100) / 100).toBe(3091.01);
+  });
+
+  it("debt link: explicit choice wins, '' = unlinked, ambiguity = none", () => {
+    const only = { id: "x", name: "Auto" };
+    expect(debtTransactionCategory(only, [only])).toBe("Kredi taksiti (Erste)");
+    const off = { id: "k", name: "Kredi", transactionCategory: "" };
+    expect(debtTransactionCategory(off, [off])).toBeNull();
+    const set = {
+      id: "b",
+      name: "Barclays",
+      transactionCategory: "Taksitli alışveriş ödemesi",
+    };
+    const k = { id: "k", name: "Kredi" };
+    expect(debtTransactionCategory(set, [set, k])).toBe(
+      "Taksitli alışveriş ödemesi"
+    );
+    expect(debtTransactionCategory(k, [set, k])).toBe("Kredi taksiti (Erste)");
+    const two = [
+      { id: "1", name: "Kredi" },
+      { id: "2", name: "Erste Darlehen" },
+    ];
+    expect(debtTransactionCategory(two[0], two)).toBeNull();
+    const explicitErste = {
+      id: "e",
+      name: "Bank",
+      transactionCategory: "Kredi taksiti (Erste)",
+    };
+    expect(debtTransactionCategory(k, [explicitErste, k])).toBeNull();
   });
 
   it("categoryChanges: real % change, null when no previous month", () => {

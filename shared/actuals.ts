@@ -1,6 +1,6 @@
 // Pure helpers that put plan (familyBudget JSON) next to real transactions.
 // Client-safe; tested from server/actuals.test.ts.
-import { budgetKeyForPlan } from "./categoryMap";
+import { budgetKeyForPlan, planMatcher, type PlanMatcher } from "./categoryMap";
 import type { CategoryMonthTotal } from "./transactions";
 
 /** "YYYY-MM" for a local date. */
@@ -67,46 +67,78 @@ export function isInstallmentFinished(
 export type ActualStatus = "Odendi" | "Bekliyor" | "Asildi";
 
 export type PlanActual = {
-  budgetKey: string;
-  /** Real spend in the item's budget key for the month. */
+  matcher: PlanMatcher;
+  /** Real spend matched to the item (shared by items with the same matcher). */
   actual: number;
-  /** Sum of plan items sharing the budget key. */
+  /** Sum of plan items sharing the matcher. */
   planTotal: number;
   status: ActualStatus;
 };
 
 /**
- * Real spend per budget key is shared out over the plan items of that key in
- * the given order. An item is "Odendi" when the spend covers it, "Asildi" for
- * every item of a key whose spend exceeds the key's plan total, else "Bekliyor".
+ * Each plan item finds its real spend via planMatcher (merchant → ledger
+ * category → budget key). Rows taken by a merchant / ledger matcher of some
+ * item are not counted again for that budget key's generic items. Spend is
+ * shared out over items with the same matcher in the given order: an item is
+ * "Odendi" when covered, "Asildi" (all items of the matcher) when spend
+ * exceeds their plan total, else "Bekliyor". `rows` = one month.
  */
 export function allocatePlanActuals(
-  items: { id: string; category: string; amount: number }[],
-  actualByKey: Map<string, number>
+  items: {
+    id: string;
+    category: string;
+    subcategory?: string | null;
+    amount: number;
+  }[],
+  rows: CategoryMonthTotal[]
 ): Map<string, PlanActual> {
+  const matchers = items.map(it => planMatcher(it));
+  const specific = matchers.filter(m => m.kind !== "key");
+  const takenBySpecific = (r: CategoryMonthTotal) =>
+    specific.some(m => rowMatches(m, r));
+  const actualFor = (m: PlanMatcher) => {
+    let cents = 0;
+    for (const r of rows) {
+      if (!rowMatches(m, r)) continue;
+      if (m.kind === "key" && takenBySpecific(r)) continue;
+      cents += Math.round(r.expense * 100);
+    }
+    return cents / 100;
+  };
+
   const planTotals = new Map<string, number>();
-  for (const it of items) {
-    const k = budgetKeyForPlan(it.category);
-    planTotals.set(k, (planTotals.get(k) ?? 0) + it.amount);
-  }
-  const left = new Map(actualByKey);
+  const actuals = new Map<string, number>();
+  items.forEach((it, i) => {
+    const m = matchers[i];
+    planTotals.set(m.id, (planTotals.get(m.id) ?? 0) + it.amount);
+    if (!actuals.has(m.id)) actuals.set(m.id, actualFor(m));
+  });
+
+  const left = new Map(actuals);
   const out = new Map<string, PlanActual>();
-  for (const it of items) {
-    const k = budgetKeyForPlan(it.category);
-    const actual = actualByKey.get(k) ?? 0;
-    const planTotal = round2(planTotals.get(k) ?? 0);
-    const avail = left.get(k) ?? 0;
+  items.forEach((it, i) => {
+    const m = matchers[i];
+    const actual = actuals.get(m.id) ?? 0;
+    const planTotal = round2(planTotals.get(m.id) ?? 0);
+    const avail = left.get(m.id) ?? 0;
     const covered = avail + 0.005 >= it.amount && it.amount > 0;
-    left.set(k, Math.max(0, avail - it.amount));
+    left.set(m.id, Math.max(0, avail - it.amount));
     out.set(it.id, {
-      budgetKey: k,
+      matcher: m,
       actual,
       planTotal,
       status:
         actual > planTotal + 0.005 ? "Asildi" : covered ? "Odendi" : "Bekliyor",
     });
-  }
+  });
   return out;
+}
+
+function rowMatches(m: PlanMatcher, r: CategoryMonthTotal): boolean {
+  if (m.kind === "merchant") return r.merchant === m.merchant;
+  if (m.kind === "ledger")
+    return !!r.category && m.categories.includes(r.category);
+  return r.budgetKey === m.key;
 }
 
 /**
@@ -173,9 +205,36 @@ export function pctChange(current: number, previous: number): number | null {
 
 // ── Debts ───────────────────────────────────────────────────
 
-/** Ledger category that records payments for a plan debt, by debt name. */
-export function debtTransactionCategory(debtName: string): string | null {
-  return /erste/i.test(debtName) ? "Kredi taksiti (Erste)" : null;
+/** Ledger categories a plan debt can be linked to (debt dialog choices). */
+export const DEBT_LEDGER_CATEGORIES = [
+  "Kredi taksiti (Erste)",
+  "Kredi / borç ödemesi",
+  "Taksitli alışveriş ödemesi",
+] as const;
+
+type DebtLike = { id: string; name: string; transactionCategory?: string };
+
+const LOAN_NAME = /\b(kredi|kredit|darlehen|loan)\b|erste/i;
+
+/**
+ * Ledger category whose transactions are this debt's payments.
+ *  - explicit `transactionCategory` wins ("" = explicitly not linked)
+ *  - otherwise, by default, the single loan-like debt (name "Kredi",
+ *    "Erste…", "Darlehen"…; or the only debt at all) → "Kredi taksiti (Erste)",
+ *    unless another debt is already linked to it explicitly
+ */
+export function debtTransactionCategory(
+  debt: DebtLike,
+  all: DebtLike[]
+): string | null {
+  if (debt.transactionCategory !== undefined)
+    return debt.transactionCategory || null;
+  const ERSTE = DEBT_LEDGER_CATEGORIES[0];
+  if (all.some(d => d.transactionCategory === ERSTE)) return null;
+  const auto = all.filter(d => d.transactionCategory === undefined);
+  const loans = auto.filter(d => LOAN_NAME.test(d.name));
+  const pick = loans.length === 1 ? loans[0] : all.length === 1 ? all[0] : null;
+  return pick?.id === debt.id ? ERSTE : null;
 }
 
 /** Number of payments and total paid for one ledger category, all months. */

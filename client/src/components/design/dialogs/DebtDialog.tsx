@@ -15,6 +15,11 @@ import {
 } from "./DialogShell";
 import { getDefaults, rememberDefaults } from "@/lib/formDefaults";
 import { MoneyHint } from "@/components/design/MoneyHint";
+import { DEBT_LEDGER_CATEGORIES } from "@shared/actuals";
+
+// Debt ↔ bank transactions link: "auto" = leave transactionCategory unset.
+const LINK_AUTO = "auto";
+const LINK_NONE = "none";
 
 interface DebtDialogProps {
   open: boolean;
@@ -45,6 +50,7 @@ export function DebtDialog({ open, onClose, entity }: DebtDialogProps) {
     (currentPerson as "Benim" | "Esim" | null) ?? "Ev"
   );
   const [notes, setNotes] = useState("");
+  const [link, setLink] = useState<string>(LINK_AUTO);
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +64,11 @@ export function DebtDialog({ open, onClose, entity }: DebtDialogProps) {
       setStatus(entity.status);
       setOwner(entity.owner);
       setNotes(entity.notes ?? "");
+      setLink(
+        entity.transactionCategory === undefined
+          ? LINK_AUTO
+          : entity.transactionCategory || LINK_NONE
+      );
     } else {
       setName("");
       setTotalDebt("");
@@ -71,6 +82,7 @@ export function DebtDialog({ open, onClose, entity }: DebtDialogProps) {
         remembered.owner ?? (currentPerson as "Benim" | "Esim" | null) ?? "Ev"
       );
       setNotes("");
+      setLink(LINK_AUTO);
     }
   }, [open, entity, currentPerson]);
 
@@ -92,6 +104,8 @@ export function DebtDialog({ open, onClose, entity }: DebtDialogProps) {
       status,
       owner,
       notes,
+      transactionCategory:
+        link === LINK_AUTO ? undefined : link === LINK_NONE ? "" : link,
     };
     if (isEdit && entity) updateDebt(entity.id, payload);
     else addDebt(payload);
@@ -182,6 +196,17 @@ export function DebtDialog({ open, onClose, entity }: DebtDialogProps) {
             { value: "Odendi", label: t("status.paid") },
             { value: "Bekliyor", label: t("status.pending") },
             { value: "Gecikti", label: t("status.overdue") },
+          ]}
+        />
+      </Field>
+      <Field label="Ödemeler hangi hareketlerden sayılsın?">
+        <RadioRow
+          value={link}
+          onChange={setLink}
+          options={[
+            { value: LINK_AUTO, label: "Otomatik" },
+            ...DEBT_LEDGER_CATEGORIES.map(c => ({ value: c, label: c })),
+            { value: LINK_NONE, label: "Bağlama" },
           ]}
         />
       </Field>

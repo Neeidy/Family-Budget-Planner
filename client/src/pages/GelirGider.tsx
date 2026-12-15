@@ -438,7 +438,7 @@ function ExpensesTab({
             group.key === "0000-00" ? actuals.focusMonth : group.key;
           const planActuals = allocatePlanActuals(
             group.items,
-            actuals.spendFor(groupMonth)
+            actuals.rowsFor(groupMonth)
           );
           return (
             <div
@@ -615,10 +615,13 @@ function ActualLine({ pa }: { pa?: PlanActual }) {
     <div
       className="tnum"
       style={{ fontSize: 11, color: "var(--text-tertiary)", marginTop: 3 }}
-      title="Banka hareketlerinden, kategori bazında"
+      title="Banka hareketlerinden: kalem adı (ör. Sigorta, Netflix) eşleşirse o hareketler, yoksa bütçe kategorisi"
     >
-      Gerçek ({getLocalizedCategoryName(pa.budgetKey, t)}): {fm(pa.actual)} /{" "}
-      {fm(pa.planTotal)} ·{" "}
+      Gerçek (
+      {pa.matcher.kind === "key"
+        ? getLocalizedCategoryName(pa.matcher.key, t)
+        : pa.matcher.label}
+      ): {fm(pa.actual)} / {fm(pa.planTotal)} ·{" "}
       <span style={{ color: st.color, fontWeight: 600 }}>{st.label}</span>
     </div>
   );

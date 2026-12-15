@@ -94,14 +94,129 @@ export function budgetKeyForPlan(category: string | null | undefined): string {
   return KEY_BY_NORM.get(n) ?? LEGACY_PLAN_ALIASES[n] ?? FALLBACK_BUDGET_KEY;
 }
 
-/** Budget key for a transaction category. Uncategorized / unknown → "Diger". */
+/** Dijital abonelik rows paid to these go to the "AI" budget key. */
+export const AI_MERCHANT_PATTERN =
+  /anthropic|claude|openai|chatgpt|perplexity|cursor|midjourney/i;
+
+/**
+ * Merchants a plan item can name directly (e.g. subcategory "Netflix").
+ * Matched against transaction counterparty + description.
+ */
+export const KNOWN_MERCHANTS: readonly {
+  key: string;
+  label: string;
+  pattern: RegExp;
+}[] = [
+  { key: "netflix", label: "Netflix", pattern: /netflix/i },
+  { key: "spotify", label: "Spotify", pattern: /spotify/i },
+  { key: "disney", label: "Disney+", pattern: /disney/i },
+  { key: "youtube", label: "YouTube", pattern: /youtube/i },
+  { key: "audible", label: "Audible", pattern: /audible/i },
+  { key: "claude", label: "Claude", pattern: /anthropic|claude/i },
+  { key: "chatgpt", label: "ChatGPT", pattern: /openai|chatgpt/i },
+  { key: "perplexity", label: "Perplexity", pattern: /perplexity/i },
+  { key: "cursor", label: "Cursor", pattern: /cursor/i },
+  { key: "midjourney", label: "Midjourney", pattern: /midjourney/i },
+  { key: "github", label: "GitHub", pattern: /github/i },
+  { key: "grok", label: "Grok", pattern: /\bgrok\b|x\.ai/i },
+];
+
+/** Known merchant key for a free text (counterparty, description, plan name). */
+export function merchantOf(text: string | null | undefined): string | null {
+  if (!text) return null;
+  return KNOWN_MERCHANTS.find(m => m.pattern.test(text))?.key ?? null;
+}
+
+/**
+ * Budget key for a transaction. `text` (counterparty + description) only
+ * refines "Dijital abonelik": AI services go to "AI". Unknown → "Diger".
+ */
 export function budgetKeyForTransaction(
-  category: string | null | undefined
+  category: string | null | undefined,
+  text?: string | null
 ): string {
   if (!category) return FALLBACK_BUDGET_KEY;
+  if (category === "Dijital abonelik" && text && AI_MERCHANT_PATTERN.test(text))
+    return "AI";
   return (
     TRANSACTION_CATEGORY_TO_BUDGET_KEY[category] ??
     KEY_BY_NORM.get(norm(category)) ??
     FALLBACK_BUDGET_KEY
   );
+}
+
+// ── Plan item → which transactions count as its "actual" ─────
+
+/**
+ * Plan subcategory / item-name token (normalised, see norm) → ledger
+ * categories. Lets e.g. "Araba | Sigorta" compare with "Sigorta" rows instead
+ * of the whole Araba key (fuel). Tokens are matched as substrings.
+ */
+const SUBCATEGORY_TO_LEDGER: readonly [string, readonly string[]][] = [
+  ["sigorta", ["Sigorta"]],
+  ["versicherung", ["Sigorta"]],
+  ["kira", ["Kira", "Konut: kira ve ev giderleri"]],
+  ["miete", ["Kira", "Konut: kira ve ev giderleri"]],
+  ["strom", ["Enerji"]],
+  ["elektrik", ["Enerji"]],
+  ["fernwarme", ["Enerji"]],
+  ["dogalgaz", ["Enerji"]],
+  ["internet", ["İnternet"]],
+  ["glasfaser", ["İnternet"]],
+  ["mobil", ["Telefon"]],
+  ["telefon", ["Telefon"]],
+  ["yakit", ["Yakıt"]],
+  ["tankstelle", ["Yakıt"]],
+  ["otopark", ["Otopark ve yol ücreti"]],
+  ["parkpickerl", ["Otopark ve yol ücreti"]],
+  ["vignette", ["Otopark ve yol ücreti"]],
+  ["tamir", ["Araç bakımı"]],
+  ["yikama", ["Araç bakımı"]],
+  ["oamtc", ["Araç bakımı"]],
+  ["wienerlinien", ["Toplu taşıma"]],
+  ["taksi", ["Taksi ve Uber"]],
+  ["ucak", ["Uçak bileti"]],
+  ["apotheke", ["Sağlık"]],
+  ["doktor", ["Sağlık"]],
+  ["market", ["Market"]],
+  ["restoran", ["Restoran ve fast food"]],
+  ["lieferando", ["Yemek siparişi"]],
+];
+
+export type PlanMatcher =
+  | { id: string; kind: "merchant"; merchant: string; label: string }
+  | { id: string; kind: "ledger"; categories: readonly string[]; label: string }
+  | { id: string; kind: "key"; key: string; label: string };
+
+/**
+ * How a plan expense finds its real spend, most specific first:
+ *  1. item name names a known merchant (Netflix, Claude…) → that merchant
+ *  2. item name maps to ledger categories (Sigorta, Kira, Strom…) → those
+ *  3. otherwise the plan category's budget key
+ */
+export function planMatcher(item: {
+  category: string;
+  subcategory?: string | null;
+}): PlanMatcher {
+  const sub = item.subcategory ?? "";
+  const merchant = merchantOf(sub);
+  if (merchant) {
+    const label = KNOWN_MERCHANTS.find(m => m.key === merchant)!.label;
+    return { id: `m:${merchant}`, kind: "merchant", merchant, label };
+  }
+  const n = norm(sub);
+  if (n) {
+    const hit = SUBCATEGORY_TO_LEDGER.find(([tok]) => n.includes(tok));
+    if (hit) {
+      const categories = hit[1];
+      return {
+        id: `l:${categories.join("|")}`,
+        kind: "ledger",
+        categories,
+        label: categories[0],
+      };
+    }
+  }
+  const key = budgetKeyForPlan(item.category);
+  return { id: `k:${key}`, kind: "key", key, label: key };
 }

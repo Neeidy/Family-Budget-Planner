@@ -37,8 +37,12 @@ import type { CategoryMonthTotal } from "@shared/transactions";
 /** Paid so far for a debt, from its ledger category; null = no match. */
 type DebtPaid = { category: string; count: number; amount: number } | null;
 
-function debtPaid(debt: Debt, rows: CategoryMonthTotal[]): DebtPaid {
-  const category = debtTransactionCategory(debt.name);
+function debtPaid(
+  debt: Debt,
+  all: Debt[],
+  rows: CategoryMonthTotal[]
+): DebtPaid {
+  const category = debtTransactionCategory(debt, all);
   if (!category) return null;
   return { category, ...paidForCategory(rows, category) };
 }
@@ -227,7 +231,11 @@ function DebtsTab({
   // Paid = matched bank transactions only (no estimate for unmatched debts).
   const remaining = filtered.reduce(
     (s, d) =>
-      s + Math.max(0, d.totalDebt - (debtPaid(d, categories)?.amount ?? 0)),
+      s +
+      Math.max(
+        0,
+        d.totalDebt - (debtPaid(d, budgetData.debts, categories)?.amount ?? 0)
+      ),
     0
   );
   const activeCount = filtered.length;
@@ -293,7 +301,7 @@ function DebtsTab({
             <DebtCard
               key={d.id}
               debt={d}
-              paidInfo={debtPaid(d, categories)}
+              paidInfo={debtPaid(d, budgetData.debts, categories)}
               onEdit={() => onEdit(d)}
               onDelete={() => onDelete(d)}
               onMarkPaid={() => updateDebt(d.id, { status: "Odendi" })}

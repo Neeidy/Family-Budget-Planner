@@ -32,6 +32,11 @@ export interface Debt {
   status: "Odendi" | "Bekliyor" | "Gecikti";
   owner: "Benim" | "Esim" | "Ev";
   notes: string;
+  /**
+   * Ledger category whose bank transactions are this debt's payments
+   * (e.g. "Kredi taksiti (Erste)"). undefined = automatic, "" = not linked.
+   */
+  transactionCategory?: string;
 }
 
 export interface SavingsGoal {

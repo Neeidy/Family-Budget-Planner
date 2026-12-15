@@ -1,7 +1,7 @@
 // Client-safe transaction helpers (no node / drizzle imports). Lives in
 // shared/ so server routers and the client use one definition without pulling
 // the schema module.
-import { budgetKeyForTransaction } from "./categoryMap";
+import { budgetKeyForTransaction, merchantOf } from "./categoryMap";
 
 export const TRANSACTION_SOURCES = [
   "erste",
@@ -67,6 +67,8 @@ export type CategoryMonthTotal = {
   month: string; // YYYY-MM
   category: string | null; // ledger category, null = uncategorized
   budgetKey: string; // shared/categoryMap.ts
+  /** Known merchant (categoryMap.KNOWN_MERCHANTS) or null. */
+  merchant: string | null;
   /** Positive EUR spent (outgoing, non-transfer rows only). */
   expense: number;
   count: number;
@@ -76,6 +78,8 @@ type AggregationItem = {
   date: string;
   amount: number;
   category?: string | null;
+  counterparty?: string;
+  description?: string;
 };
 
 /** Month → income / expense / net / transfer, oldest month first. */
@@ -104,7 +108,14 @@ export function expenseByMonthCategory(
 ): CategoryMonthTotal[] {
   const acc = new Map<
     string,
-    { month: string; category: string | null; cents: number; count: number }
+    {
+      month: string;
+      category: string | null;
+      budgetKey: string;
+      merchant: string | null;
+      cents: number;
+      count: number;
+    }
   >();
   for (const it of items) {
     if (isTransfer(it.category)) continue;
@@ -112,18 +123,30 @@ export function expenseByMonthCategory(
     if (cents >= 0) continue;
     const month = it.date.slice(0, 7);
     const category = it.category || null;
-    const k = `${month}|${category ?? ""}`;
+    const text = `${it.counterparty ?? ""} ${it.description ?? ""}`;
+    const budgetKey = budgetKeyForTransaction(category, text);
+    const merchant = merchantOf(text);
+    const k = `${month}|${category ?? ""}|${budgetKey}|${merchant ?? ""}`;
     const cur = acc.get(k);
     if (cur) {
       cur.cents += -cents;
       cur.count += 1;
-    } else acc.set(k, { month, category, cents: -cents, count: 1 });
+    } else
+      acc.set(k, {
+        month,
+        category,
+        budgetKey,
+        merchant,
+        cents: -cents,
+        count: 1,
+      });
   }
   return Array.from(acc.values())
     .map(r => ({
       month: r.month,
       category: r.category,
-      budgetKey: budgetKeyForTransaction(r.category),
+      budgetKey: r.budgetKey,
+      merchant: r.merchant,
       expense: r.cents / 100,
       count: r.count,
     }))

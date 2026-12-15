@@ -41,6 +41,8 @@ export function useActuals() {
       focus: months.find(m => m.month === focusMonth) ?? empty,
       /** Budget key → spent in `month` (positive EUR). */
       spendFor: (month: string) => spendByBudgetKey(categories, month),
+      /** Category rows of one month. */
+      rowsFor: (month: string) => categories.filter(r => r.month === month),
     };
   }, [summaryQ.data, summaryQ.isLoading, categoryQ.data, categoryQ.isLoading]);
 }

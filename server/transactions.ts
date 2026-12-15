@@ -140,7 +140,7 @@ export type AggregateFilter = {
 
 export type AggregationRow = Pick<
   TransactionItem,
-  "date" | "amount" | "category" | "source"
+  "date" | "amount" | "category" | "source" | "counterparty" | "description"
 >;
 
 /** In-memory filter, mirrors the SQL in listForAggregation (used for demo data). */
@@ -173,6 +173,8 @@ export async function listForAggregation(
       amount: transactions.amount,
       category: transactions.category,
       source: transactions.source,
+      counterparty: transactions.counterparty,
+      description: transactions.description,
     })
     .from(transactions)
     .where(and(...conds));
@@ -181,6 +183,8 @@ export async function listForAggregation(
     amount: Number(r.amount),
     category: r.category,
     source: r.source,
+    counterparty: r.counterparty,
+    description: r.description,
   }));
 }
 
