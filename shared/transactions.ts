@@ -6,6 +6,7 @@ export const TRANSACTION_SOURCES = [
   "mail",
   "advanzia",
   "garanti",
+  "akbank",
 ] as const;
 export type TransactionSource = (typeof TRANSACTION_SOURCES)[number];
 
@@ -27,6 +28,7 @@ export const TRANSFER_CATEGORIES: readonly string[] = [
   "Kendi hesaplar arası (Revolut → TR)",
   "Kredi kartı ödemesi",
   "Nakit yatırma",
+  "Arkadaş adına aracılık (Enes)",
 ];
 
 export function isTransfer(category: string | null | undefined): boolean {

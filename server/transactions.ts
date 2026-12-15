@@ -193,6 +193,16 @@ export function mapGarantiRow(
   return { ...mapErsteRow(familyId, r), source: "garanti", externalRef: r.ref };
 }
 
+/** Akbank TRY current account (CSV export), converted to EUR on the Mac side; ref "AKB-…". */
+export function mapAkbankRow(
+  familyId: string,
+  r: AdvanziaRow
+): InsertTransaction {
+  if (!/^AKB-[0-9a-f]{12}$/.test(r.ref ?? ""))
+    throw new Error(`Geçersiz Akbank ref: ${r.ref}`);
+  return { ...mapErsteRow(familyId, r), source: "akbank", externalRef: r.ref };
+}
+
 export function mapAdvanziaRow(
   familyId: string,
   r: AdvanziaRow

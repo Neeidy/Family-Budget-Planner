@@ -38,6 +38,7 @@ import {
   listFromItems,
   listTransactions,
   mapAdvanziaRow,
+  mapAkbankRow,
   mapErsteRow,
   mapGarantiRow,
   type ErsteRow,
@@ -133,6 +134,9 @@ describe("transactions import — Erste mapping", () => {
       source: "advanzia",
       externalRef: "ADVZ-0123456789ab",
     });
+    expect(
+      mapAkbankRow(FAMILY_ID, { ...erste({}), ref: "AKB-0123456789ab" })
+    ).toMatchObject({ source: "akbank", externalRef: "AKB-0123456789ab" });
     expect(
       mapGarantiRow(FAMILY_ID, { ...erste({}), ref: "GRT-0123456789ab" })
     ).toMatchObject({ source: "garanti", externalRef: "GRT-0123456789ab" });
