@@ -130,6 +130,60 @@ export async function listTransactions(
   return { month, months, items };
 }
 
+// ---- Aggregation input (monthly summary / category totals) ----
+
+export type AggregateFilter = {
+  source?: TransactionSource;
+  from?: string; // YYYY-MM, inclusive
+  to?: string; // YYYY-MM, inclusive
+};
+
+export type AggregationRow = Pick<
+  TransactionItem,
+  "date" | "amount" | "category" | "source"
+>;
+
+/** In-memory filter, mirrors the SQL in listForAggregation (used for demo data). */
+export function filterForAggregation<T extends AggregationRow>(
+  all: readonly T[],
+  filter: AggregateFilter
+): T[] {
+  return all.filter(
+    it =>
+      (!filter.source || it.source === filter.source) &&
+      (!filter.from || it.date >= `${filter.from}-01`) &&
+      (!filter.to || it.date < nextMonthStart(filter.to))
+  );
+}
+
+/** Every row needed for aggregates (no month default, no list limit). */
+export async function listForAggregation(
+  familyId: string,
+  filter: AggregateFilter
+): Promise<AggregationRow[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const conds = [eq(transactions.familyId, familyId)];
+  if (filter.source) conds.push(eq(transactions.source, filter.source));
+  if (filter.from) conds.push(gte(transactions.date, `${filter.from}-01`));
+  if (filter.to) conds.push(lt(transactions.date, nextMonthStart(filter.to)));
+  const rows = await db
+    .select({
+      date: transactions.date,
+      amount: transactions.amount,
+      category: transactions.category,
+      source: transactions.source,
+    })
+    .from(transactions)
+    .where(and(...conds));
+  return rows.map(r => ({
+    date: r.date,
+    amount: Number(r.amount),
+    category: r.category,
+    source: r.source,
+  }));
+}
+
 // ---- Import (CLI only, no HTTP entry point) ----
 
 export type ErsteRow = {

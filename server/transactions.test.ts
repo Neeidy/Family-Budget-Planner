@@ -308,7 +308,11 @@ describe("transactions.list — router", () => {
     const txProcs = Object.entries(procs).filter(([k]) =>
       k.startsWith("transactions.")
     );
-    expect(txProcs.map(([k]) => k)).toEqual(["transactions.list"]);
+    expect(txProcs.map(([k]) => k).sort()).toEqual([
+      "transactions.categoryTotals",
+      "transactions.list",
+      "transactions.monthlySummary",
+    ]);
     expect(txProcs.every(([, p]) => p._def.type === "query")).toBe(true);
   });
 });

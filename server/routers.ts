@@ -9,8 +9,18 @@ import {
 } from "./db";
 import { DEMO_FAMILY_BUDGET } from "./demo/demoBudget";
 import { DEMO_TRANSACTIONS } from "./demo/demoTransactions";
-import { listFromItems, listTransactions } from "./transactions";
-import { TRANSACTION_SOURCES } from "../shared/transactions";
+import {
+  filterForAggregation,
+  listForAggregation,
+  listFromItems,
+  listTransactions,
+  type AggregateFilter,
+} from "./transactions";
+import {
+  TRANSACTION_SOURCES,
+  expenseByMonthCategory,
+  summarizeByMonth,
+} from "../shared/transactions";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -29,6 +39,24 @@ const jsonArrayString = z
       return false;
     }
   }, "Geçerli JSON dizisi olmalı");
+
+const monthString = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Ay YYYY-AA olmalı");
+
+const aggregateInput = z
+  .object({
+    source: z.enum(TRANSACTION_SOURCES).optional(),
+    from: monthString.optional(),
+    to: monthString.optional(),
+  })
+  .optional();
+
+/** Demo never reaches the DB: aggregates come from DEMO_TRANSACTIONS only. */
+async function aggregationRows(demoMode: boolean, filter: AggregateFilter) {
+  if (demoMode) return filterForAggregation(DEMO_TRANSACTIONS, filter);
+  return await listForAggregation(FAMILY_ID, filter);
+}
 
 export const appRouter = router({
   system: systemRouter,
@@ -181,6 +209,18 @@ export const appRouter = router({
         if (ctx.demoMode) return listFromItems(DEMO_TRANSACTIONS, filter);
         return await listTransactions(FAMILY_ID, filter);
       }),
+    // Month → income / expense / net / transfer (transfers kept apart).
+    monthlySummary: guestSafeProcedure
+      .input(aggregateInput)
+      .query(async ({ input, ctx }) =>
+        summarizeByMonth(await aggregationRows(ctx.demoMode, input ?? {}))
+      ),
+    // Month × ledger category spend, each row tagged with its budget key.
+    categoryTotals: guestSafeProcedure
+      .input(aggregateInput)
+      .query(async ({ input, ctx }) =>
+        expenseByMonthCategory(await aggregationRows(ctx.demoMode, input ?? {}))
+      ),
   }),
 });
 

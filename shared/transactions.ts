@@ -1,6 +1,8 @@
 // Client-safe transaction helpers (no node / drizzle imports). Lives in
 // shared/ so server routers and the client use one definition without pulling
 // the schema module.
+import { budgetKeyForTransaction } from "./categoryMap";
+
 export const TRANSACTION_SOURCES = [
   "erste",
   "mail",
@@ -54,4 +56,78 @@ export function summarize(
     net: (income + expense) / 100,
     transfer: transfer / 100,
   };
+}
+
+export type MonthlySummary = TransactionTotals & {
+  month: string; // YYYY-MM
+  count: number;
+};
+
+export type CategoryMonthTotal = {
+  month: string; // YYYY-MM
+  category: string | null; // ledger category, null = uncategorized
+  budgetKey: string; // shared/categoryMap.ts
+  /** Positive EUR spent (outgoing, non-transfer rows only). */
+  expense: number;
+  count: number;
+};
+
+type AggregationItem = {
+  date: string;
+  amount: number;
+  category?: string | null;
+};
+
+/** Month → income / expense / net / transfer, oldest month first. */
+export function summarizeByMonth(items: AggregationItem[]): MonthlySummary[] {
+  const byMonth = new Map<string, AggregationItem[]>();
+  for (const it of items) {
+    const m = it.date.slice(0, 7);
+    const arr = byMonth.get(m);
+    if (arr) arr.push(it);
+    else byMonth.set(m, [it]);
+  }
+  return Array.from(byMonth.keys())
+    .sort()
+    .map(month => {
+      const rows = byMonth.get(month)!;
+      return { month, ...summarize(rows), count: rows.length };
+    });
+}
+
+/**
+ * Month × category spending. Same rule as summarize(): transfers are skipped
+ * and only outgoing amounts count, so a month's rows add up to -expense.
+ */
+export function expenseByMonthCategory(
+  items: AggregationItem[]
+): CategoryMonthTotal[] {
+  const acc = new Map<
+    string,
+    { month: string; category: string | null; cents: number; count: number }
+  >();
+  for (const it of items) {
+    if (isTransfer(it.category)) continue;
+    const cents = Math.round(it.amount * 100);
+    if (cents >= 0) continue;
+    const month = it.date.slice(0, 7);
+    const category = it.category || null;
+    const k = `${month}|${category ?? ""}`;
+    const cur = acc.get(k);
+    if (cur) {
+      cur.cents += -cents;
+      cur.count += 1;
+    } else acc.set(k, { month, category, cents: -cents, count: 1 });
+  }
+  return Array.from(acc.values())
+    .map(r => ({
+      month: r.month,
+      category: r.category,
+      budgetKey: budgetKeyForTransaction(r.category),
+      expense: r.cents / 100,
+      count: r.count,
+    }))
+    .sort((a, b) =>
+      a.month === b.month ? b.expense - a.expense : a.month < b.month ? -1 : 1
+    );
 }
